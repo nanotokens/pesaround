@@ -450,6 +450,12 @@ function furnishRoom(I, f, use, u0, v0, u1, v1, floorY, ceilY, side, doorU) {
         for (const s of [-0.5, 0, 0.5]) if ((hash(row * 97 + dv * 13 + s * 7 + u * 3) % 100) < 28) { const [x, z] = f.w(u - dir * 0.42, cv + dv + s); I.spots.push({ x, z, y: floorY, f: r2(f.rot(face)), k: 'sit' }); }
       }
     for (const du of [-W * 0.22, W * 0.22]) for (const dv of [-D * 0.22, D * 0.22]) I.fans.push([...f.w(cu + du, cv + dv), r2(ceilY - 0.35)]);
+    // As in the campus classroom photo: red curtains along the window wall, a cassette AC in the middle of the
+    // ceiling, and a framed portrait with the clock on the back wall.
+    const far = side < 0 ? v0 : v1, inw = side < 0 ? 1 : -1;
+    for (let u = u0 + 1.4; u < u1 - 1.0; u += 2.6) put(I, f, 'curtain', u, far + inw * 0.6, side < 0 ? 0 : Math.PI, floorY);
+    put(I, f, 'ac', cu, cv, 0, r2(ceilY - 0.27));
+    put(I, f, 'backwall', boardAtLow ? u1 - 0.6 : u0 + 0.6, cv, face, floorY);
   } else if (use === 'lab') {
     put(I, f, 'board', bu + dir * 0.1, cv, face + Math.PI, floorY);
     for (let u = bu + dir * 2.2; dir > 0 ? u < u1 - 1.2 : u > u0 + 1.2; u += dir * 1.9)
