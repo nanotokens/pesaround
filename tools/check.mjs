@@ -60,8 +60,8 @@ await hold(['ShiftLeft', 'KeyW'], 3);
 const p2 = await pos();
 check(p2.x > wallX - 0.2, `walls stop the student (x=${p2.x.toFixed(1)}, wall at ${wallX.toFixed(1)})`);
 
-// Interior: walk in through the library's west door (u = -38, v = 30) and stand on its floor.
-const [lx, lz] = F(-45, 30), [doorX] = F(-38, 30), [backX] = F(-23, 30);
+// Interior: walk in through the library's west door (u = -38, v = 43, just south of the annex) and stand on its floor.
+const [lx, lz] = F(-45, 43), [doorX] = F(-38, 43), [backX] = F(-23, 43);
 await page.evaluate(([x, z]) => window.pes.tp(x, z, -Math.PI / 2), [lx, lz]);
 await page.evaluate(() => { window.pes.player.yaw = -Math.PI / 2; window.pes.player.lastLook = 1e9; });
 await hold(['KeyW'], 4);

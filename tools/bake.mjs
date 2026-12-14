@@ -164,7 +164,14 @@ for (const w of ways) {
     const pts = line(w.geometry);
     const layer = parseInt(t.layer ?? '0', 10);
     if (t.bridge && layer >= 1 && /motorway|trunk|primary/.test(t.highway)) decks.push({ kind: 'road', w: r1(width), y: layer >= 2 ? 14 : 9, pts, name: t.alt_name ?? t.name });
-    else if (!t.tunnel) roads.push({ kind: t.highway, w: r1(width), pts, unpaved: /unpaved|dirt|ground|gravel|sand/.test(t.surface ?? '') || t.highway === 'track', name: t.name, campus: pts.some(inCampus) });
+    else if (!t.tunnel) {
+      const road = { kind: t.highway, w: r1(width), pts, unpaved: /unpaved|dirt|ground|gravel|sand/.test(t.surface ?? '') || t.highway === 'track', name: t.name, campus: pts.some(inCampus) };
+      // OSM maps some campus drives as one-way pairs where the ground has one carriageway; the authored cuts
+      // drop the copy that runs over lawns and parking.
+      const cut = (campus.roadCuts ?? []).filter(c => c.way === w.id).map(c => c.pts);
+      if (cut.length) for (const part of clipPolyline(pts, cut)) roads.push({ ...road, pts: part });
+      else roads.push(road);
+    }
   }
   if (t.railway && /subway|light_rail|rail/.test(t.railway) && t.bridge) decks.push({ kind: 'rail', w: 9, y: 15, pts: line(w.geometry), name: t.name });
 }
@@ -201,6 +208,7 @@ function clipPolyline(pts, blockers) {
   flush();
   return parts.filter(line => line.reduce((s, p, i) => i ? s + Math.hypot(p[0] - line[i - 1][0], p[1] - line[i - 1][1]) : 0, 0) > 3);
 }
+for (const r of campus.roadsAdd ?? []) roads.push({ kind: r.kind ?? 'service', w: r.w ?? ROAD_W[r.kind ?? 'service'], pts: r.pts, unpaved: false, name: r.name, campus: true });
 {
   const blockers = buildings.map(b => b.pts);
   const kept = [];
@@ -330,7 +338,7 @@ const vehicles = makeVehicles(campus, blockedAt);
 const nav = makeNav({ roads }, interior, campusPts);
 // A path that crosses a compound wall is not a way through. Drop those edges so students route through the gates.
 {
-  const tall = [...features.walls, ...props.walls].filter(w => w[4] - w[5] > 1.2);
+  const tall = [...features.walls, ...props.walls].filter(w => w[4] - w[5] > 0.5); // anything a student bumps into (they collide from 0.45 m up)
   const cuts = (a, b, c, d) => {
     const r0 = b[0] - a[0], r1 = b[1] - a[1], s0 = d[0] - c[0], s1 = d[1] - c[1];
     const den = r0 * s1 - r1 * s0; if (Math.abs(den) < 1e-9) return false;
