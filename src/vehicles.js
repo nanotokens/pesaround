@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { boxPts } from './physics/collide.js';
+import { modelParts } from './models.js';
 
 // Low-poly vehicles built from parts. Paint parts are white in the vertex colours so one per-instance colour tints
 // them; every other part is coloured and only slightly tinted by it. Parked vehicles are instanced per model;
@@ -21,7 +22,7 @@ function merge(parts, filter) {
   const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), col = new Float32Array(n * 3);
   let o = 0;
   for (const p of sel) {
-    p.geo.computeVertexNormals();
+    if (!p.geo.attributes.normal) p.geo.computeVertexNormals();
     const a = p.geo.attributes.position, m = p.geo.attributes.normal;
     pos.set(a.array, o * 3); nor.set(m.array, o * 3);
     for (let i = 0; i < a.count; i++) { col[(o + i) * 3] = p.color.r; col[(o + i) * 3 + 1] = p.color.g; col[(o + i) * 3 + 2] = p.color.b; }
@@ -320,7 +321,9 @@ Object.assign(MODELS, {
 const CACHE = {};
 export function modelGeometry(key) {
   if (!CACHE[key]) {
-    const m = MODELS[key], parts = m.build();
+    const m = MODELS[key], glb = modelParts(key);
+    // Blender bodies (tools/blender/vehicles.py) where they loaded; the procedural build otherwise.
+    const parts = glb ? glb.map(p => ({ geo: p.geo.clone(), color: p.color, tag: /^wheel[FR]/.test(p.name) ? p.name.slice(0, 6) : p.name.startsWith('steer') ? 'steer' : 'body' })) : m.build();
     CACHE[key] = {
       all: merge(parts, () => true),
       body: merge(parts, p => p.tag === 'body'),

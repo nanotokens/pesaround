@@ -14,6 +14,7 @@ import { buildWater } from './world/water.js';
 import { Player, DEFAULT_LOOK } from './player.js';
 import { Garage, MODELS } from './vehicles.js';
 import { Crowd } from './npc.js';
+import { preloadModels } from './models.js';
 import { Lifts } from './lift.js';
 import { Ragdoll } from './physics/ragdoll.js';
 import { Spectator } from './spectator.js';
@@ -92,6 +93,7 @@ function fetchWorld() {
 const tick = () => new Promise(r => requestAnimationFrame(() => r()));
 
 async function boot() {
+  const modelsReady = preloadModels(['hatch', 'sedan', 'suv', 'people']); // Blender cars and students, fetched alongside the world
   const world = await fetchWorld();
   await tick();
   const heightAt = makeHeight(world.terrain);
@@ -146,7 +148,7 @@ async function boot() {
   const spatial = new Spatial(world, heightAt, phys);
   buildings.userData.use(spatial); interiors.userData.use(spatial); trees.userData.use(spatial);
   const lifts = new Lifts(scene, spatial, world.interior?.lifts);
-  await tick();
+  await modelsReady; await tick();
   const garage = new Garage(scene, world, spatial);
   const crowd = settings.npcs ? new Crowd(scene, world, spatial) : null;
   garage.crowd = crowd;

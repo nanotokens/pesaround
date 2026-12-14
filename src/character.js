@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { modelPiece } from './models.js';
 
 // A student is a jointed body: hips, knees, ankles, shoulders, elbows. The walker is still one capsule.
 // Clothes, build and gender change the silhouette; the crowd uses the same proportions and the same gait.
@@ -231,6 +232,19 @@ export function makeStudent(look) {
   const shoe = () => { const s = box(0.12, 0.07, 0.26, mats.shoe, -0.02); s.position.z = 0.05; return s; };
   footL.add(shoe()); footR.add(shoe());
   shinL.add(footL); shinR.add(footR); thighL.add(shinL); thighR.add(shinR); hips.add(thighL, thighR);
+
+  // Blender-made parts (tools/blender/people.py) replace the boxes where they loaded. Each piece carries its own
+  // offset from the joint, so the meshes it replaces go back to the joint.
+  if (modelPiece('people', 'torso')) {
+    const put = (mesh, key, colors = false) => { mesh.geometry = modelPiece('people', key, colors); mesh.position.set(0, 0, 0); mesh.scale.set(1, 1, 1); };
+    put(shirt, 'torso'); put(hoodie.children[0], 'hoodie'); hoodie.remove(hood, pocket);
+    put(skull, 'head', true); put(hairS, 'hair'); put(hairL, 'hairL'); put(pack, 'bag');
+    for (const up of [upL, upR]) put(up, 'sleeve');
+    for (const f of [foreL, foreR]) { put(f.children[0], 'fore'); f.remove(f.children[1]); }
+    for (const t of [thM_L, thM_R]) put(t, 'thigh');
+    for (const sh of [shinL, shinR]) put(sh.children[0], 'shin');
+    for (const ft of [footL, footR]) put(ft.children[0], 'foot');
+  }
 
   let metrics = metricsOf(look);
   function layout(m) {
