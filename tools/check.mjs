@@ -202,6 +202,24 @@ check(foot.eye > 1.4 && foot.eye < 1.8 && foot.hidden && foot.third, `C switches
 check(foot.sat && foot.stood, `E sits on a bench and walking stands up (sat ${foot.sat}, stood ${foot.stood})`);
 
 await page.keyboard.press('Escape');
+// Graphics memory: the Blender detail kept on the GPU stays within budget (it is what a browser runs out of first).
+const detailMB = await page.evaluate(() => { const pes = window.pes; pes.tp(pes.world.spawn.x, pes.world.spawn.z); pes.frames(31); let b = 0; pes.scene.traverse(o => { if (o.name === 'buildings') b = o.userData.detailBytes(); }); return +(b / 1e6).toFixed(1); });
+check(detailMB > 1 && detailMB < 110, `building detail on the GPU stays under 110 MB (${detailMB} MB)`);
+// A lost WebGL context (GPU reset, memory pressure) pauses the game and it carries on once the browser restores it.
+const ctx = await page.evaluate(async () => {
+  const pes = window.pes, gl = pes.renderer.getContext(), ext = gl.getExtension('WEBGL_lose_context');
+  if (!ext) return { skip: true };
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  ext.loseContext(); await wait(200); pes.frames(2);
+  ext.restoreContext(); for (let i = 0; i < 40 && gl.isContextLost(); i++) await wait(100);
+  await wait(200);
+  // The first frame back re-uploads everything and may leave one stale error (and the lost-context code queued while
+  // it was down); after that, frames must draw cleanly.
+  pes.frames(1); for (let i = 0; i < 8 && gl.getError(); i++);
+  pes.frames(3);
+  return { lost: gl.isContextLost(), err: gl.getError() };
+});
+check(ctx.skip || (!ctx.lost && ctx.err === 0), `recovers from a lost graphics context (${ctx.skip ? 'no extension' : ctx.lost ? 'still lost' : 'restored, error ' + ctx.err})`);
 await page.evaluate(() => window.pes.frames(1, true));
 const gl = await page.evaluate(() => window.pes.renderer.getContext().getError());
 check(gl === 0, `no WebGL error (${gl})`);

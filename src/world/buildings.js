@@ -392,9 +392,24 @@ export function buildBuildings(world, material, phys) {
     const c = geo.boundingSphere.center.clone(); geo.translate(-c.x, -c.y, -c.z); geo.computeBoundingSphere();
     const mesh = new THREE.Mesh(geo, detailMat); mesh.castShadow = mesh.receiveShadow = true; mesh.name = 'town';
     const lod = new THREE.LOD(); lod.position.copy(c);
-    lod.addLevel(mesh, 0); lod.addLevel(new THREE.Object3D(), DETAIL_FAR);
-    group.add(lod); onMesh(mesh);
+    lod.addLevel(mesh, 0); lod.addLevel(new THREE.Object3D(), detailFar);
+    group.add(lod); onMesh(mesh); lods.push({ lod, geo, r: geo.boundingSphere.radius, live: true });
   };
+  // Detail far from the camera is hidden by its LOD; its buffers also leave the GPU until it comes back in range, so
+  // graphics memory holds only the detail around the player however far they roam. three.js uploads again on draw.
+  const lods = [];
+  let detailFar = DETAIL_FAR, tick = 0;
+  group.userData.update = cam => {
+    if (++tick % 30) return;
+    for (const d of lods) {
+      const far = d.lod.position.distanceTo(cam) - d.r > detailFar + 60;
+      if (far && d.live) { d.geo.dispose(); d.live = false; } else if (!far) d.live = true;
+    }
+  };
+  /** Bytes of detail geometry the GPU holds now (for the boot check). */
+  group.userData.detailBytes = () => lods.reduce((t, d) => t + (d.live ? Object.values(d.geo.attributes).reduce((s, a) => s + a.array.byteLength, 0) : 0), 0);
+  /** Draw the detail out to `m` metres (shorter on a weak or troubled GPU). */
+  group.userData.setDetailFar = m => { detailFar = m; for (const d of lods) d.lod.levels[1].distance = m; tick = 29; };
   loadTownKit();
   whenKit(() => { for (const list of mounted.splice(0)) dress(list); });
   group.userData.loadAround = (x, z, radius, budget = 1) => loadAround(pending, 250, x, z, radius, budget, (_key, list) => {

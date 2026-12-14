@@ -45,9 +45,40 @@ if (params.has('t')) { settings.hour = parseFloat(params.get('t')); settings.clo
 const localHour = () => { const d = new Date(); return d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600; };
 
 // ---------- renderer ----------
-const canvas = document.getElementById('gl');
-// Logarithmic depth: no z-fighting anywhere from 10 cm to 5 km (roof parapets, floor tiles, far terraces).
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: params.has('shot'), logarithmicDepthBuffer: true });
+let canvas = document.getElementById('gl');
+// A browser can refuse a WebGL context: too many open in other tabs, the GPU busy, or WebGL paused for a site after a
+// graphics crash. Ask for less on each try, on a fresh canvas (a canvas keeps the answer to its first request), and
+// only then give up with steps that help. Any trouble (a fallback here, or a context lost while playing) is remembered
+// for three days so the next visit starts light.
+const TROUBLE_MS = 3 * 24 * 3600 * 1000;
+let gpuTrouble = Date.now() - (store.get('gpuTrouble', 0) || 0) < TROUBLE_MS;
+function makeRenderer() {
+  const tries = [
+    { antialias: !gpuTrouble, powerPreference: gpuTrouble ? 'default' : 'high-performance' },
+    { antialias: false, powerPreference: 'default' },
+    { antialias: false, powerPreference: 'low-power', stencil: false },
+  ];
+  let last = null;
+  for (let i = 0; i < tries.length; i++) {
+    try {
+      // Logarithmic depth: no z-fighting anywhere from 10 cm to 5 km (roof parapets, floor tiles, far terraces).
+      const r = new THREE.WebGLRenderer({ canvas, ...tries[i], preserveDrawingBuffer: params.has('shot'), logarithmicDepthBuffer: true, failIfMajorPerformanceCaveat: false });
+      if (i > 0) { console.warn(`WebGL started on try ${i + 1}`); gpuTrouble = true; store.set('gpuTrouble', Date.now()); }
+      return r;
+    } catch (e) {
+      last = e;
+      const fresh = canvas.cloneNode(false); canvas.replaceWith(fresh); canvas = fresh;
+    }
+  }
+  const err = new Error(`the browser would not start 3D graphics (${last?.message ?? 'no WebGL'}). Close other tabs with 3D content and reload. If it keeps happening, restart the browser, which clears a graphics pause, and check that hardware acceleration is on`);
+  err.final = true; throw err;
+}
+const renderer = makeRenderer();
+// A lost context (GPU reset, driver update, memory pressure) pauses rendering; three.js rebuilds everything on restore.
+// Say what is happening, and come back on the light settings.
+let onGpuNote = () => {}, onGpuLight = () => {};
+canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); store.set('gpuTrouble', Date.now()); onGpuNote('Graphics reset by the browser. Restoring…'); }, false);
+canvas.addEventListener('webglcontextrestored', () => { gpuTrouble = true; autoDpr = 1; autoTier = 'low'; applyQuality(); onGpuLight(); onGpuNote('Graphics restored on lighter settings'); }, false);
 renderer.toneMapping = THREE.NeutralToneMapping; renderer.toneMappingExposure = 1.0;
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 const scene = new THREE.Scene();
@@ -61,7 +92,7 @@ let autoDpr = 1.5, autoTier = 'medium', sky = null, post = null;
 const machine = readMachine();
 // Auto starts from the machine. A saved Low / Med / High still wins, and a weak machine never gets the big texture.
 if (settings.quality === 'auto') {
-  if (machine.frail) { autoDpr = 1; autoTier = 'low'; }
+  if (machine.frail || gpuTrouble) { autoDpr = 1; autoTier = 'low'; }
   else if (machine.weak) { autoDpr = 1.2; autoTier = 'medium'; }
   else autoDpr = Math.min(2, Math.max(1.5, machine.dpr));
 }
@@ -127,6 +158,9 @@ async function boot() {
   const phys = [];
   const facade = facadeMaterial(noise);
   const buildings = buildBuildings(world, facade, phys); scene.add(buildings);
+  // A weak or troubled GPU draws the Blender detail on nearby buildings only.
+  onGpuLight = () => buildings.userData.setDetailFar(220);
+  if (gpuTrouble || machine.frail) onGpuLight();
   const facadeIn = facadeMaterial(noise, 0.5);
   const interiors = buildInteriors(world, facadeIn, phys); scene.add(interiors);
   scene.add(buildCanopies(world, new THREE.MeshLambertMaterial({ vertexColors: true }), phys));
@@ -251,6 +285,7 @@ async function boot() {
   }
   const ui = createUI({ world, player, spectator, settings, store, applyQuality, paintGround, spatial, setMode, setCreative, drop: () => drop() });
   player.onBail = why => ui.say?.(why);
+  onGpuNote = text => ui.say?.(text);
   player.onFly = on => { document.body.classList.toggle('flying', !!on); ui.syncCreative(); };
   ui.setHour = h => { hour = h; };
 
@@ -438,6 +473,7 @@ async function boot() {
       }
     }
     trees.userData.updateLOD(camera.position);
+    buildings.userData.update(camera.position);
     cover.userData.update(camera.position);
     garage.lod(camera.position, dt);
     interiors.userData.update(dt, camera.position);

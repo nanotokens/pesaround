@@ -83,10 +83,14 @@ class Out {
     this.tri(a, b, c, color); this.tri(a, c, d, color);
   }
   geometry() {
-    const g = new THREE.BufferGeometry();
+    // Normals and colours go to the GPU as bytes (normalised), not floats: 20 bytes a vertex instead of 36. The detail
+    // runs to millions of vertices around campus, and graphics memory is what a browser runs out of first.
+    const g = new THREE.BufferGeometry(), n = this.n.length;
+    const nrm = new Int8Array(n), col = new Uint8Array(n);
+    for (let i = 0; i < n; i++) { nrm[i] = Math.round(Math.max(-1, Math.min(1, this.n[i])) * 127); col[i] = Math.round(Math.max(0, Math.min(1, this.c[i])) * 255); }
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3));
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(nrm, 3, true));
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3, true));
     g.computeBoundingSphere();
     return g;
   }
