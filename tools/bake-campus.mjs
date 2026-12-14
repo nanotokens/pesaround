@@ -54,7 +54,7 @@ export function expandBuilding(b, padY, baseFallback) {
   return [{
     id: b.id, name: b.name, group: b.group, pts: orient(b.pts.map(p => [r2(p[0]), r2(p[1])])),
     levels: b.levels, base: r2(base), h: r1(roofY - base + 1.1), yOff: r2(PLINTH + 0.3),
-    parapet: b.roof !== 'hip', style: b.style, solar: !!b.solar, campus: true, curved: !!b.arc, roofShape: b.roof,
+    parapet: b.roof !== 'hip', style: b.style, solar: !!b.solar, campus: true, curved: !!b.arc, roofShape: b.roof, ...(b.peaks ? { peaks: b.peaks } : {}),
     // Facade strips are authored on an edge of the authored outline; store the strip's centre so the renderer can
     // find the edge again after it orients the ring.
     ...(b.strips ? { strips: b.strips.map(sp => { const p = b.pts[sp.edge], q = b.pts[(sp.edge + 1) % b.pts.length]; return { c: [r2(p[0] + (q[0] - p[0]) * sp.at), r2(p[1] + (q[1] - p[1]) * sp.at)], w: sp.w, from: sp.from }; }) } : {}),
@@ -647,6 +647,27 @@ export function makeFeatures(c, pads, heightAt) {
     F.floors.push({ pts: [[x0 - 1, (z0 + z1) / 2 - 3], [x0, (z0 + z1) / 2 - 3], [x0, (z0 + z1) / 2 + 3], [x0 - 1, (z0 + z1) / 2 + 3]], y: r2(coreY + s.h / 2), kind: 'step' });
   }
   for (const p of c.paving ?? []) F.paint.push({ kind: p.kind, pts: p.star ? starPoly(p.star) : p.pts });
+  if (c.bball) {
+    // Basketball court: terracotta plot with painted lines (drawn by the ground texture), tiered concrete steps
+    // along the west side, each tier walkable.
+    const B = c.bball;
+    F.paint.push({ kind: 'bball', pts: B.plot, court: { c: B.c, rot: B.rot, len: B.len, w: B.w } });
+    const s = B.steps;
+    if (s) {
+      const dx = s.b[0] - s.a[0], dz = s.b[1] - s.a[1], L = Math.hypot(dx, dz);
+      // Outward = away from the court centre.
+      let nx = -dz / L, nz = dx / L;
+      if ((s.a[0] - B.c[0]) * nx + (s.a[1] - B.c[1]) * nz < 0) { nx = -nx; nz = -nz; }
+      const y0 = heightAt((s.a[0] + s.b[0]) / 2, (s.a[1] + s.b[1]) / 2);
+      for (let k = 0; k < s.tiers; k++) {
+        const o0 = k * s.depth, o1 = s.tiers * s.depth + 0.4;
+        const pts = [[s.a[0] + nx * o0, s.a[1] + nz * o0], [s.b[0] + nx * o0, s.b[1] + nz * o0], [s.b[0] + nx * o1, s.b[1] + nz * o1], [s.a[0] + nx * o1, s.a[1] + nz * o1]];
+        const y = y0 + (k + 1) * s.rise;
+        prism(pts, y0 - 0.2, y, k % 2 ? '#8f8a82' : '#9b968d');
+        F.floors.push({ pts, y: r2(y), kind: 'step' });
+      }
+    }
+  }
   if (c.pool) {
     const pts = c.pool.pts, [x0, z0, x1, z1] = bboxOf(pts), y = heightAt((x0 + x1) / 2, (z0 + z1) / 2);
     F.water.push({ pts, y: r2(y + 0.18) });
@@ -751,11 +772,32 @@ export function makeProps(c, world, heightAt, campusPts) {
   // Cricket: floodlight masts, sightscreens, boundary rope is painted.
   for (const [x, z] of c.floodlights ?? []) { const y = heightAt(x, z); cyl(x, y, z, 0.35, 30, '#9da2a6', 8); box(x, y + 30, z, 4.2, 2.6, 0.5, '#5c6064', Math.atan2(-20 - x, 165 - z)); P.trunks.push([x, z, 0.45]); }
   for (const s of c.sightscreens ?? []) { const y = heightAt(...s.c); box(s.c[0], y, s.c[1], 12, 5, 0.25, '#f3f1ea', s.rot); for (const d of [-5.5, 5.5]) box(s.c[0] + Math.cos(s.rot) * d, y, s.c[1] - Math.sin(s.rot) * d, 0.2, 5, 0.6, '#9a9a9a', s.rot); }
-  // Basketball hoops at both ends of the court.
+  // Basketball hoops at both ends of the court: a cream lattice stand behind the baseline (as in the court photo),
+  // an arm reaching over the line, a white board and an orange rim.
   for (const h of c.hoops ?? []) for (const e of [-1, 1]) {
-    const x = h.c[0] + Math.sin(h.rot) * e * (h.len / 2 - 0.5), z = h.c[1] + Math.cos(h.rot) * e * (h.len / 2 - 0.5), y = heightAt(x, z);
-    cyl(x, y, z, 0.08, 3.6, '#3a3d41', 6); box(x - Math.sin(h.rot) * e * 0.9, y + 3.05, z - Math.cos(h.rot) * e * 0.9, 1.8, 1.05, 0.06, '#f5f5f2', h.rot);
-    cyl(x - Math.sin(h.rot) * e * 1.2, y + 3.05, z - Math.cos(h.rot) * e * 1.2, 0.23, 0.03, '#d8521e', 10);
+    const ax = Math.sin(h.rot) * e, az = Math.cos(h.rot) * e; // unit vector from the centre towards this end
+    const at = d => [h.c[0] + ax * d, h.c[1] + az * d];
+    const [bx, bz] = at(h.len / 2 + 0.9), y = heightAt(bx, bz), stand = '#e2d6a8';
+    for (const s of [-0.55, 0.55]) {
+      const px = bx + Math.cos(h.rot) * s, pz = bz - Math.sin(h.rot) * s;
+      box(px, y, pz, 0.12, 3.3, 0.12, stand, h.rot);
+      for (let k = 0; k < 4; k++) box(px - ax * 0.35, y + 0.4 + k * 0.75, pz - az * 0.35, 0.06, 0.06, 0.8, stand, h.rot);
+      box(px - ax * 0.7, y, pz - az * 0.7, 0.1, 0.25, 1.6, stand, h.rot);
+    }
+    box(bx - ax * 0.7, y + 3.2, bz - az * 0.7, 1.2, 0.14, 1.6, stand, h.rot);
+    const [fx, fz] = at(h.len / 2 - 1.2);
+    box(fx + ax * 0.05, y + 2.9, fz + az * 0.05, 1.8, 1.05, 0.05, '#f5f5f2', h.rot);
+    box(fx, y + 3.08, fz, 0.59, 0.45, 0.06, '#d8521e', h.rot);
+    cyl(fx - ax * 0.25, y + 3.05, fz - az * 0.25, 0.23, 0.03, '#d8521e', 10);
+    P.trunks.push([bx, bz, 0.7]);
+  }
+  // Tall light masts beside the court with a ring of lamps on top.
+  for (const [x, z] of c.bball?.masts ?? []) {
+    const y = heightAt(x, z);
+    box(x, y - 0.2, z, 0.9, 0.7, 0.9, '#c7c0b3'); cyl(x, y, z, 0.16, 12, '#8f959b', 8);
+    box(x, y + 12, z, 1.5, 0.12, 0.5, '#6e7378');
+    for (const s of [-0.5, 0, 0.5]) box(x + s, y + 11.7, z + 0.3, 0.38, 0.3, 0.12, '#dfe3e6');
+    P.trunks.push([x, z, 0.3]);
   }
   // Rooftops: black water tanks on houses, stair/lift heads on campus blocks.
   for (const b of world.buildings) {

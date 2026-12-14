@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { waterMaterial } from './water.js';
 import { Batch } from './buildings.js';
 import { boxPts, circlePts } from '../physics/collide.js';
+import { basketballLines } from './ground.js';
 
 let PHYS = null; // collision collector for the current build
 
@@ -40,6 +41,20 @@ function bench(batch, x, y, z, rot) {
   for (const h of [0.62, 0.78]) { const [px, pz] = at(0, -0.26); box(batch, px, y + h, pz, 1.8, 0.1, 0.04, '#9a6b45', rot); }
 }
 
+function courtDecal(C, heightAt) {
+  const W = C.w + 2, L = C.len + 2, k = 40;
+  const cv = document.createElement('canvas'); cv.width = W * k; cv.height = L * k;
+  basketballLines(cv.getContext('2d'), { ...C, c: [0, 0], rot: 0 }, ([x, z]) => [cv.width / 2 + x * k, cv.height / 2 + z * k], k);
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+  const geo = new THREE.PlaneGeometry(W, L, 10, 20).rotateX(-Math.PI / 2).rotateY(C.rot).translate(C.c[0], 0, C.c[1]);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) pos.setY(i, heightAt(pos.getX(i), pos.getZ(i)) + 0.04);
+  geo.computeVertexNormals();
+  const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ map: tex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+  m.receiveShadow = true; m.renderOrder = 1;
+  return m;
+}
+
 export function buildProps(world, material, heightAt, phys) {
   PHYS = phys ?? null;
   const F = world.features; const g = new THREE.Group(); g.name = 'props';
@@ -52,6 +67,9 @@ export function buildProps(world, material, heightAt, phys) {
     else if (p[0] === 'bench') bench(batch, p[1], p[2], p[3], p[4]);
   }
   const mesh = new THREE.Mesh(batch.geometry(), material); mesh.castShadow = mesh.receiveShadow = true; g.add(mesh);
+
+  // Painted courts: a sharp decal draped on the terrain (the ground texture is far too coarse for 8 cm lines).
+  for (const a of world.areas ?? []) if (a.kind === 'bball' && a.court) g.add(courtDecal(a.court, heightAt));
 
   // Pool water: the shared water shader, calmer and bluer than the lake.
   let poolMat = null;

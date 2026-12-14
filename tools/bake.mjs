@@ -206,7 +206,7 @@ function areaKind(t) {
   if (/residential|commercial|retail|industrial/.test(t.landuse ?? '')) return 'urban';
   return null;
 }
-const ORDER = { urban: 0, farm: 1, bare: 1, scrub: 2, wood: 3, grass: 4, wetland: 5, parking: 6, pave: 6, field: 7, court: 8, plaza: 9, water: 9, pool: 10 };
+const ORDER = { urban: 0, farm: 1, bare: 1, scrub: 2, wood: 3, grass: 4, wetland: 5, parking: 6, pave: 6, field: 7, court: 8, bball: 8, plaza: 9, water: 9, pool: 10 };
 const areas = [];
 for (const w of ways) {
   const k = areaKind(w.tags); if (!k) continue;
@@ -220,7 +220,13 @@ for (const r of rels) {
 
 // ---------- campus features (theatre, plaza, pool, garden) ----------
 const features = makeFeatures(campus, pads, heightAt);
-for (const p of features.paint) areas.push({ kind: p.kind, pts: p.pts });
+for (const p of features.paint) areas.push({ ...p });
+// The authored court replaces OSM's grey pitch polygon under it.
+if (campus.bball) for (let i = areas.length - 1; i >= 0; i--) {
+  const a = areas[i]; if (a.kind !== 'court') continue;
+  const cx = a.pts.reduce((s, p) => s + p[0], 0) / a.pts.length, cz = a.pts.reduce((s, p) => s + p[1], 0) / a.pts.length;
+  if (Math.hypot(cx - campus.bball.c[0], cz - campus.bball.c[1]) < 15) areas.splice(i, 1);
+}
 // A paved apron around the main block and Pixel Park so they don't sit in dry grass.
 areas.push({ kind: 'pave', pts: [[-92, -60], [62, -60], [62, 50], [-92, 50]] });
 areas.sort((a, b) => ORDER[a.kind] - ORDER[b.kind] || Math.abs(area(b.pts)) - Math.abs(area(a.pts)));
@@ -245,7 +251,7 @@ if (img) {
   const block = (pts, pad = 0) => { const [x0, z0, x1, z1] = bboxOf(pts); for (let j = Math.max(0, Math.floor((z0 - pad - bz0) / C)); j <= Math.min(nz - 1, Math.ceil((z1 + pad - bz0) / C)); j++) for (let i = Math.max(0, Math.floor((x0 - pad - bx0) / C)); i <= Math.min(nx - 1, Math.ceil((x1 + pad - bx0) / C)); i++) if (inside([bx0 + (i + 0.5) * C, bz0 + (j + 0.5) * C], pts)) canopy[j * nx + i] = 0; };
   for (const b of buildings) block(b.pts);
   for (const p of keepClear) block(p);
-  for (const a of areas) if (/water|field|court|pool|parking/.test(a.kind)) block(a.pts);
+  for (const a of areas) if (/water|field|court|bball|pool|parking/.test(a.kind)) block(a.pts);
   for (const r of roads) for (let s = 1; s < r.pts.length; s++) {
     const foot = /footway|path|steps|cycleway/.test(r.kind);
     const [a, b] = [r.pts[s - 1], r.pts[s]], half = r.w / 2 + (foot ? 0.4 : 1.6);

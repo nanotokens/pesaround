@@ -40,7 +40,7 @@
     { "id": "pixel-park", "name": "Pixel Park", "levels": 13, "style": "pixel", "solar": true, "pad": "core",
       "strips": [{ "edge": 1, "at": 0.5, "w": 6.4 }],
       "pts": [[33.02, -128.75], [16.17, -69.89], [44.7, -65.81], [53.13, -125.11]] },
-    { "id": "pixel-annex", "name": "Nursing Canteen", "levels": 1, "style": "kiosk", "pad": "core", "roof": "hip",
+    { "id": "pixel-annex", "name": "Pixel Park Food Court", "levels": 1, "style": "glass", "pad": "core", "roof": "hip", "peaks": [3, 2],
       "pts": [[36.84, -142.09], [33.12, -129.09], [53.18, -125.46], [55.04, -138.56]] },
     { "id": "pixel-west", "name": "Pixel Park", "levels": 2, "style": "glass", "pad": "core",
       "pts": [[33.02, -128.75], [16.17, -69.89], [3.33, -71.93], [20.18, -130.79]] },
@@ -163,7 +163,13 @@
   "gates": [{ "a": [-226, 300], "b": [-216, 313], "booth": [-208, 302] }],
   "floodlights": [[-20, 80], [-20, 250], [-105, 165], [65, 165]],
   "sightscreens": [{ "c": [-37, 106], "rot": 0.3 }, { "c": [-3, 224], "rot": 0.3 }],
-  "hoops": [{ "c": [66, -161], "rot": -1.42, "len": 26 }],
+  "hoops": [{ "c": [62.2, -159], "rot": -0.052, "len": 27 }],
+
+  "bball": { "_note": "Google satellite z20 (Dec 2026): terracotta plot, court centre circle at (62.2, -159), tiered steps on the west side, light masts at two corners.",
+    "c": [62.2, -159], "rot": -0.052, "len": 28, "w": 15,
+    "plot": [[52.4, -176.9], [75.7, -175.4], [71.5, -140.7], [51.7, -140.8]],
+    "steps": { "a": [51.9, -171], "b": [51.7, -142.5], "tiers": 4, "depth": 1.1, "rise": 0.42 },
+    "masts": [[54, -174], [71, -143]] },
 
   "parking": [
     { "kind": "bike", "row": [[83.11, -46.51], [71.71, 55.49]], "every": 0.95, "face": 1.46, "fill": 0.55 },
@@ -206,8 +212,7 @@
     { "name": "Main Lobby", "rank": 2, "frame": "main", "arc": { "c": [33, -4], "r0": 15, "r1": 38, "a0": -92, "a1": 0, "seg": 12 } },
     { "name": "Plaza", "rank": 2, "frame": "main", "pts": [[44, -64], [82, -64], [82, -38], [44, -38]] },
     { "name": "Pixel Park", "rank": 1, "pts": [[4, -152], [62, -152], [62, -60], [4, -60]] },
-    { "name": "Pixel Park Food Court", "rank": 2, "pts": [[33, -142], [16, -110], [55, -108], [53, -142]] },
-    { "name": "Nursing Canteen", "rank": 2, "pts": [[36.84, -142.09], [33.12, -129.09], [53.18, -125.46], [55.04, -138.56]] },
+    { "name": "Pixel Park Food Court", "rank": 2, "pts": [[36.84, -142.09], [33.12, -129.09], [53.18, -125.46], [55.04, -138.56]] },
     { "name": "PES FOOD POINT", "rank": 2, "pts": [[46, 116], [60, 116], [60, 128], [46, 128]] },
     { "name": "KIMS Hospitals", "rank": 1, "pts": [[199.3, -63.7], [214.8, -113.4], [256.7, -100.3], [241.2, -50.6]] },
     { "name": "PESU IMSR", "rank": 2, "pts": [[140, -170], [190, -170], [190, -110], [140, -110]] },
@@ -215,7 +220,7 @@
     { "name": "Vakula Canteen", "rank": 2, "pts": [[100, -300], [150, -300], [150, -270], [100, -270]] },
     { "name": "Parking Lot", "rank": 3, "pts": [[62, -62], [112, -62], [112, 70], [62, 70]] },
     { "name": "Mini Canteen", "rank": 2, "pts": [[58, 70], [100, 70], [100, 112], [58, 112]] },
-    { "name": "Basketball Court", "rank": 2, "pts": [[56, -183], [83, -179], [77, -139], [49, -143]] },
+    { "name": "Basketball Court", "rank": 2, "pts": [[52.4, -176.9], [75.7, -175.4], [71.5, -140.7], [51.7, -140.8]] },
     { "name": "Campus Entrance", "rank": 2, "pts": [[-240, 280], [-190, 280], [-190, 330], [-240, 330]] }
   ],
 

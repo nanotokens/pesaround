@@ -104,6 +104,34 @@ export function paintGround(world, size, opts = {}) {
   return cv;
 }
 
+export function basketballLines(g, C, P, sx) {
+  // FIBA court on the terracotta plot, as in the campus photo: white lines, a teal centre circle, darker keys
+  // and orange free-throw circles.
+  const [px, pz] = P(C.c), L = C.len / 2, W = C.w / 2, m = v => v * sx;
+  g.save(); g.translate(px, pz); g.rotate(-C.rot);
+  g.fillStyle = 'rgba(150,62,42,0.55)'; g.fillRect(m(-W), m(-L), m(2 * W), m(2 * L));
+  for (const e of [-1, 1]) {
+    g.fillStyle = 'rgba(120,48,36,0.55)'; g.fillRect(m(-2.45), e < 0 ? m(-L) : m(L - 5.8), m(4.9), m(5.8));
+    g.fillStyle = 'rgba(232,140,52,0.8)'; g.beginPath(); g.arc(0, m(e * (L - 5.8)), m(1.8), 0, 7); g.fill();
+  }
+  g.fillStyle = 'rgba(40,150,170,0.9)'; g.beginPath(); g.arc(0, 0, m(1.8), 0, 7); g.fill();
+  g.strokeStyle = 'rgba(250,248,240,0.9)'; g.lineWidth = m(0.08);
+  g.strokeRect(m(-W), m(-L), m(2 * W), m(2 * L));
+  g.beginPath(); g.moveTo(m(-W), 0); g.lineTo(m(W), 0); g.stroke();
+  g.beginPath(); g.arc(0, 0, m(1.8), 0, 7); g.stroke();
+  for (const e of [-1, 1]) {
+    const yb = e * L, hoop = e * (L - 1.575);
+    g.strokeRect(m(-2.45), e < 0 ? m(-L) : m(L - 5.8), m(4.9), m(5.8));
+    g.beginPath(); g.arc(0, m(e * (L - 5.8)), m(1.8), 0, 7); g.stroke();
+    // Three-point line: straight 0.9 m in from each side, then a 6.75 m arc round the hoop.
+    const a = Math.acos(6.6 / 6.75), y1 = hoop - e * 6.75 * Math.sin(a);
+    g.beginPath(); g.moveTo(m(-6.6), m(yb)); g.lineTo(m(-6.6), m(y1));
+    if (e < 0) g.arc(0, m(hoop), m(6.75), Math.PI - a, a, true); else g.arc(0, m(hoop), m(6.75), Math.PI + a, -a);
+    g.lineTo(m(6.6), m(yb)); g.stroke();
+  }
+  g.restore();
+}
+
 function badmintonLines(g, pts, P, sx) {
   // A doubles badminton court (13.4 x 6.1 m) painted on the theatre floor.
   const cx = pts.reduce((s, p) => s + p[0], 0) / pts.length, cz = pts.reduce((s, p) => s + p[1], 0) / pts.length;

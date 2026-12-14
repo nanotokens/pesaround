@@ -139,7 +139,13 @@ function addBuilding(batch, b, phys, courts = []) {
   // The building's volume: everything above the open ground floor, or all of it, up to the roof surface.
   const roofY = b.roofShape === 'hip' ? y1 : y1 - parapet;
   if (phys) phys.push([pts, b.open ?? y0, roofY]);
-  if (b.roofShape === 'hip' && pts.length === 4) { hipRoof(batch, pts, y1, phys); return; }
+  if (b.roofShape === 'hip' && pts.length === 4) {
+    // A grid of small hip roofs (the food court's row of clay-tile peaks), or one over the whole block.
+    const [nu, nv] = b.peaks ?? [1, 1], [A, B, C, D] = pts;
+    const at = (s, t) => { const p = [A[0] + (B[0] - A[0]) * s, A[1] + (B[1] - A[1]) * s], q = [D[0] + (C[0] - D[0]) * s, D[1] + (C[1] - D[1]) * s]; return [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]; };
+    for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) hipRoof(batch, [at(i / nu, j / nv), at((i + 1) / nu, j / nv), at((i + 1) / nu, (j + 1) / nv), at(i / nu, (j + 1) / nv)], y1, phys);
+    return;
+  }
   if (parapet) {
     const inner = inset(pts, 0.35), yr = y1 - parapet;
     for (let i = 0; i < inner.length; i++) {
