@@ -5,7 +5,7 @@ import { slabPts, boxPts } from '../physics/collide.js';
 import { loadAround } from './stream.js';
 
 // Facade styles (aFac.z). Windows, floor lines and plinths are drawn by one shared shader from these attributes.
-export const STYLE = { plain: 0, beige: 0, pes: 1, pesLight: 1, ribbon: 2, shed: 3, kiosk: 4, glass: 5, pesGrid: 6, inner: 7, floor: 8, court: 9 };
+export const STYLE = { plain: 0, beige: 0, pes: 1, pesLight: 1, ribbon: 2, shed: 3, kiosk: 4, glass: 5, pesGrid: 6, inner: 7, floor: 8, court: 9, pixel: 10, strip: 11 };
 const LEVEL = 3.5;
 const col = new THREE.Color();
 
@@ -70,7 +70,7 @@ export function cap(batch, pts, y, color, up = true) {
 }
 
 function wallColor(b) {
-  if (b.style === 'pes' || b.style === 'pesGrid') return col.set(PAL.pes).clone();
+  if (b.style === 'pes' || b.style === 'pesGrid' || b.style === 'pixel') return col.set(PAL.pes).clone();
   if (b.style === 'pesLight') return col.set(PAL.pesLight).clone();
   if (b.style === 'beige') return col.set('#cdbba0').clone();
   return col.set(b.wall ?? '#e8e0d0').clone();
@@ -116,6 +116,25 @@ function addBuilding(batch, b, phys, courts = []) {
     }
     piece(u, L, y0, y1);
     wallSolid(u, L, y0, b.open + 0.2);
+  }
+  // Feature strip (Pixel Park's entrance bay): stacked blue curtain glass and yellow balconies, standing 0.12 m proud.
+  for (let sp of b.strips ?? []) {
+    // The edge nearest the strip's centre, and where along it the centre falls.
+    let best = null;
+    for (let i = 0; i < pts.length; i++) {
+      const P = pts[i], Q = pts[(i + 1) % pts.length], ex = Q[0] - P[0], ez = Q[1] - P[1], l2 = ex * ex + ez * ez || 1;
+      const t = Math.max(0, Math.min(1, ((sp.c[0] - P[0]) * ex + (sp.c[1] - P[1]) * ez) / l2));
+      const d = Math.hypot(P[0] + ex * t - sp.c[0], P[1] + ez * t - sp.c[1]);
+      if (!best || d < best.d) best = { d, P, Q, t };
+    }
+    const { P: p, Q: q } = best;
+    const dx = q[0] - p[0], dz = q[1] - p[1], L = Math.hypot(dx, dz) || 1, ux = dx / L, uz = dz / L, n = [dz / L, 0, -dx / L];
+    sp = { ...sp, u0: best.t * L - sp.w / 2, u1: best.t * L + sp.w / 2 };
+    const at = (u, y) => [p[0] + ux * u + n[0] * 0.12, y, p[1] + uz * u + n[2] * 0.12];
+    const ya = y0 + (sp.from ?? 1.4) * LEVEL, yb = y1 - parapet - 0.5, hw = (sp.u1 - sp.u0) / 2, fs = (u, y) => [u, y - y0, STYLE.strip, yb - y0];
+    batch.quad(at(sp.u0, ya), at(sp.u0, yb), at(sp.u1, yb), at(sp.u1, ya), n, col.set('#d9a93a').clone(), [fs(-hw, ya), fs(-hw, yb), fs(hw, yb), fs(hw, ya)], hw);
+    const ledge = new THREE.Color(PAL.pesTrim);
+    batch.quad(at(sp.u0 - 0.6, ya), at(sp.u0 - 0.6, ya + 0.3), at(sp.u1 + 0.6, ya + 0.3), at(sp.u1 + 0.6, ya), n, ledge);
   }
   // The building's volume: everything above the open ground floor, or all of it, up to the roof surface.
   const roofY = b.roofShape === 'hip' ? y1 : y1 - parapet;
@@ -222,6 +241,21 @@ if (st > -0.5) {
     float w0 = step(0.22, fu) * step(fu, 0.78) * step(0.3, fy) * step(fy, 0.78);
     float rev = step(0.16, fu) * step(fu, 0.84) * step(0.24, fy) * step(fy, 0.84) * (1.0 - w0);
     win = w0; diffuseColor.rgb *= 1.0 - 0.18 * rev * band * edgeOK;
+  } else if (st > 10.5) {
+    // Pixel Park's entrance strip: three floors of blue curtain glass, then two of recessed yellow balconies.
+    float k = mod(fl, 5.0), glassF = step(k, 2.5);
+    float mull = step(fract(u / 1.2), 0.05) + step(fy, 0.04);
+    float rail = (1.0 - glassF) * step(0.1, fy) * step(fy, 0.36) * step(fract(u / 0.15), 0.3);
+    float pane = glassF * (1.0 - min(mull, 1.0)) * band;
+    diffuseColor.rgb = mix(diffuseColor.rgb * (0.7 + 0.3 * step(0.36, fy)), vec3(0.12), rail);
+    diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.16, 0.42, 0.78), vec3(0.3, 0.6, 0.9), fy), pane);
+    cell = floor(u / 1.2) + fl * 9.0;
+  } else if (st > 9.5) {
+    // Pixel Park: two wide punched windows per 4.8 m bay.
+    float fu = fract(u / 4.8 + 0.5); cell = floor(u / 4.8 + 0.5);
+    win = (step(0.08, fu) * step(fu, 0.44) + step(0.56, fu) * step(fu, 0.92)) * step(0.36, fy) * step(fy, 0.72) * edgeOK * band;
+    float rev = (step(0.05, fu) * step(fu, 0.47) + step(0.53, fu) * step(fu, 0.95)) * step(0.32, fy) * step(fy, 0.76) * (1.0 - win);
+    diffuseColor.rgb *= 1.0 - 0.15 * rev * band * edgeOK;
   } else if (st > 8.5) {
     // Courtyard face (photos of the main block's inner courts): open corridors on every floor, an orange slab
     // edge per floor, black railings, cream columns every bay, a blue window and a brown door on the back wall.
