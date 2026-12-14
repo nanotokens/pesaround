@@ -119,7 +119,7 @@ for (const w of ways) {
     id: `osm${w.id}`, name: o.name ?? t.name, pts, levels, h: r1(height), base: r2(base), padY,
     style: o.style ?? (t.building === 'industrial' || t.building === 'warehouse' ? 'shed' : 'plain'),
     wall: o.wall ?? PALETTE[hash(w.id) % PALETTE.length],
-    roof: sampleColor(pts, 1.2, `osm${w.id}`) ?? '#a9a49c', solar: !!o.solar, parapet: height > 6,
+    roof: o.roofColor ?? sampleColor(pts, 1.2, `osm${w.id}`) ?? '#a9a49c', solar: !!o.solar, parapet: height > 6,
     campus: !!o.campus || inCampus(centroid(pts)),
   });
 }

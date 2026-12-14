@@ -5,7 +5,7 @@ import { slabPts, boxPts } from '../physics/collide.js';
 import { loadAround } from './stream.js';
 
 // Facade styles (aFac.z). Windows, floor lines and plinths are drawn by one shared shader from these attributes.
-export const STYLE = { plain: 0, beige: 0, pes: 1, pesLight: 1, ribbon: 2, shed: 3, kiosk: 4, glass: 5, pesGrid: 6, inner: 7, floor: 8, court: 9, pixel: 10, strip: 11, mrd: 12 };
+export const STYLE = { plain: 0, beige: 0, pes: 1, pesLight: 1, ribbon: 2, shed: 3, kiosk: 4, glass: 5, pesGrid: 6, inner: 7, floor: 8, court: 9, pixel: 10, strip: 11, mrd: 12, kims: 13 };
 const LEVEL = 3.5;
 const col = new THREE.Color();
 
@@ -247,6 +247,24 @@ if (st > -0.5) {
     float w0 = step(0.22, fu) * step(fu, 0.78) * step(0.3, fy) * step(fy, 0.78);
     float rev = step(0.16, fu) * step(fu, 0.84) * step(0.24, fy) * step(fy, 0.84) * (1.0 - w0);
     win = w0; diffuseColor.rgb *= 1.0 - 0.18 * rev * band * edgeOK;
+  } else if (st > 12.5) {
+    // KIMS / PES University Hospital (place photos, 2026): full-height exposed-brick piers every 3.2 m, a dark
+    // grey-framed window per floor between them over a brick spandrel, and a blue glass band on the top storey.
+    float fu = fract(u / 3.2 + 0.5); cell = floor(u / 3.2 + 0.5);
+    vec2 bg = vec2(u / 0.23 + 0.5 * mod(floor(y / 0.075), 2.0), y / 0.075);
+    float joint = step(fract(bg.x), 0.08) + step(fract(bg.y), 0.12);
+    vec3 brick = vec3(0.6, 0.29, 0.19) * (0.9 + 0.12 * texelFetch(uNoise, ivec2(mod(floor(bg), 256.0)), 0).g);
+    brick = mix(brick, vec3(0.52, 0.44, 0.38), min(joint, 1.0) * 0.45);
+    float pier = step(fu, 0.24) + step(0.84, fu);
+    float topBand = step(top - ${LEVEL.toFixed(1)}, y) * step(y, top - 0.6);
+    vec3 c = brick;
+    float frame = (1.0 - pier) * step(0.26, fy) * step(fy, 0.94) * (1.0 - topBand);
+    c = mix(c, vec3(0.27, 0.28, 0.3), frame);
+    win = (1.0 - pier) * step(0.3, fy) * step(fy, 0.9) * step(fract(u / 1.6), 0.94) * (1.0 - topBand) * edgeOK;
+    c = mix(c, mix(vec3(0.18, 0.45, 0.78), vec3(0.42, 0.66, 0.88), fy), topBand * band);
+    c = mix(c, vec3(0.78, 0.77, 0.74), step(top - 0.6, y));
+    diffuseColor.rgb = c;
+    win *= band;
   } else if (st > 11.5) {
     // MRD Student Center (campus photo, 2025): two storeys of exposed brick with ribbon windows, a white storey
     // with grey-framed windows, and a charcoal perforated (jali) box on top.
