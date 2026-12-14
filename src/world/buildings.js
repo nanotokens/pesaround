@@ -3,10 +3,12 @@ import { ENV, SKY_GLSL } from '../env.js';
 import { PAL } from '../palette.js';
 import { slabPts, boxPts } from '../physics/collide.js';
 import { loadAround } from './stream.js';
+import { loadTownKit, whenKit, kitReady, townGeometry } from './town.js';
 
 // Facade styles (aFac.z). Windows, floor lines and plinths are drawn by one shared shader from these attributes.
 export const STYLE = { plain: 0, beige: 0, pes: 1, pesLight: 1, ribbon: 2, shed: 3, kiosk: 4, glass: 5, pesGrid: 6, inner: 7, floor: 8, court: 9, pixel: 10, strip: 11, mrd: 12, kims: 13 };
 const LEVEL = 3.5;
+const DETAIL_FAR = 380;
 const col = new THREE.Color();
 
 /** Orient a ring so that (dz, -dx) of each edge points outward (positive shoelace area in x,z). */
@@ -381,6 +383,20 @@ export function buildBuildings(world, material, phys) {
   const group = new THREE.Group(); group.name = 'buildings';
   let linked = null, onMesh = () => {};
   const sink = { push(item) { if (linked) linked.addSolid(item[0], item[1], item[2]); else phys?.push(item); } };
+  // Sunshades, balconies and roof clutter from the Blender kit (town.js), drawn within DETAIL_FAR of the camera.
+  // Chunks that mount before the kit arrives get theirs when it does.
+  const detailMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+  const mounted = [];
+  const dress = list => {
+    const geo = townGeometry(list); if (!geo) return;
+    const c = geo.boundingSphere.center.clone(); geo.translate(-c.x, -c.y, -c.z); geo.computeBoundingSphere();
+    const mesh = new THREE.Mesh(geo, detailMat); mesh.castShadow = mesh.receiveShadow = true; mesh.name = 'town';
+    const lod = new THREE.LOD(); lod.position.copy(c);
+    lod.addLevel(mesh, 0); lod.addLevel(new THREE.Object3D(), DETAIL_FAR);
+    group.add(lod); onMesh(mesh);
+  };
+  loadTownKit();
+  whenKit(() => { for (const list of mounted.splice(0)) dress(list); });
   group.userData.loadAround = (x, z, radius, budget = 1) => loadAround(pending, 250, x, z, radius, budget, (_key, list) => {
     const batch = new Batch();
     for (const b of list) addBuilding(batch, b, sink, b.campus ? world.courts ?? [] : []);
@@ -388,6 +404,7 @@ export function buildBuildings(world, material, phys) {
     const mesh = new THREE.Mesh(batch.geometry(), material);
     mesh.castShadow = mesh.receiveShadow = true;
     group.add(mesh); onMesh(mesh);
+    if (kitReady()) dress(list); else mounted.push(list);
   });
   group.userData.use = s => { linked = s; };
   group.userData.arm = fn => { onMesh = fn; };

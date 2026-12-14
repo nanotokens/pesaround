@@ -49,6 +49,7 @@ Hand-traced buildings, names and overrides live in `data/campus.json`. Design de
 | `node tools/gsat.mjs x,z 19 name` | Google Maps satellite with the local-metre grid over it |
 | `npm run snap -- name:x=0&z=60&t=9` | Screenshots a viewpoint into `shots/` |
 | `node tools/mosaic.mjs 19 -100,-100,100,100 ref --grid` | Imagery reference sheet with a local-metre grid |
+| `python3 tools/blender/town.py` | Rebuilds the Blender kit for the streets around campus (`public/models/town.glb`); needs `pip install bpy` |
 
 ---
 
