@@ -15,7 +15,7 @@ if (!shots.length) shots.push(['spawn', '']);
 const server = await createServer({ logLevel: 'error', server: { port: 5199, strictPort: false } });
 await server.listen();
 const base = server.resolvedUrls.local[0];
-const browser = await chromium.launch({
+const browser = await chromium.launch({ executablePath: process.env.PW_CHROMIUM || undefined,
   args: flag('gpu') ? ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
 });
 await mkdir('shots', { recursive: true });

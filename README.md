@@ -2,7 +2,7 @@
 
 > pes around and find out
 
-Walk PES University's Electronic City campus in your browser. The campus is at real scale, built from open map data and drawn in a simple 3D style.
+Walk PES University's Electronic City campus in your browser, on a laptop or desktop. The campus is at real scale, built from open map data and drawn in a simple 3D style.
 
 The main block, Pixel Park, the MRD block, the hospital, the round cricket ground, the lake and the flyover are all there. It's a static site made with three.js.
 
@@ -13,12 +13,13 @@ The main block, Pixel Park, the MRD block, the hospital, the round cricket groun
 ```sh
 npm install
 npx playwright install chromium   # only for snapshots and checks
+# or point the tools at any Chromium: PW_CHROMIUM=/path/to/chrome npm run check
 npm run dev                       # http://localhost:5173
 ```
 
 ---
 
-Controls: WASD or arrow keys to move, Shift to run, Space to jump. Drag to look and scroll to zoom. E gets on or off a vehicle; then W/S is throttle and brake, A/D steers, Space is the handbrake and Shift boosts. M opens the map and Esc opens the menu. On phones, use the on-screen stick and the Ride button. Creative (title menu, or G) lets you walk through walls, fly yourself or a vehicle (double-tap Space, then Space up and C down), and teleport (T, or click the map). A quiet procedural soundtrack plays under everything; Settings can turn it down.
+Controls: WASD or arrow keys to move, Shift to run, Space to jump. Drag to look and scroll to zoom. E gets on or off a vehicle; then W/S is throttle and brake, A/D steers, Space is the handbrake and Shift boosts. M opens the map and Esc opens the menu. Creative (title menu, or G) lets you walk through walls, fly yourself or a vehicle (double-tap Space, then Space up and C down), and teleport (T, or click the map). A quiet procedural soundtrack plays under everything; Settings can turn it down.
 
 The time of day follows your local clock. You can walk into the main block (classrooms, labs, library, lobby), the Pixel Park food court and the MRD auditorium.
 

@@ -3,7 +3,7 @@
 Thanks for helping out!
 
 1. Open an issue before starting anything large.
-2. Fork and branch from `main` (`feat/...`, `fix/...`, `docs/...`).
+2. Fork and branch from `master` (`feat/...`, `fix/...`, `docs/...`).
 3. Keep PRs small and focused, and fill in the PR template.
 4. Run `npm run check` before requesting review, and attach a `tools/snap.mjs` screenshot for visual changes.
 
