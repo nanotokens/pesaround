@@ -56,7 +56,9 @@ const pads = gradeTerrain(T, campus.grade ?? [], heightAt);
 // ---------- index OSM ----------
 const ways = osm.elements.filter(e => e.type === 'way' && e.geometry && e.tags);
 const rels = osm.elements.filter(e => e.type === 'relation' && e.tags && e.members);
-const removed = new Set(campus.remove);
+// Buildings around campus traced by hand from satellite imagery; its drop list retires the OSM ways they replace.
+const sur = (() => { try { return JSON.parse(readFileSync('data/surroundings.json', 'utf8')); } catch { return null; } })();
+const removed = new Set([...campus.remove, ...(sur?.drop ?? [])]);
 function relRings(rel) {
   const segs = rel.members.filter(m => m.type === 'way' && m.role !== 'inner' && m.geometry).map(m => m.geometry.slice());
   const rings = [], key = p => `${p.lat.toFixed(7)},${p.lon.toFixed(7)}`;
@@ -129,6 +131,21 @@ for (const b of campus.buildings) {
   for (const band of expandBuilding({ ...b, pts }, padY, minUnder(pts))) {
     buildings.push({ ...band, padY, roof: b.roofColor ?? sampleColor(band.pts, 1.2, band.id) ?? '#8f8a84' });
   }
+}
+if (sur) {
+  const traced = sur.buildings.filter(s => s.id.startsWith('tr-')).map(s => s.pts);
+  // An OSM outline that sits inside a traced building is the same building drawn worse: keep the trace.
+  for (let i = buildings.length - 1; i >= 0; i--) {
+    const b = buildings[i];
+    if (!b.campus && b.id.startsWith('osm') && traced.some(t => inside(centroid(b.pts), t))) buildings.splice(i, 1);
+  }
+  sur.buildings.forEach((s, i) => {
+    const pts = orient(s.pts), height = s.levels * LEVEL + 1.2;
+    buildings.push({
+      id: s.id, pts, levels: s.levels, h: r1(height), base: r2(minUnder(pts) - 0.3), style: s.style ?? 'plain',
+      wall: s.wall ?? PALETTE[hash(i * 7919 + 13) % PALETTE.length], roof: s.roof ?? '#a9a49c', solar: false, parapet: height > 6, campus: false,
+    });
+  });
 }
 for (const c of campus.canopies) canopies.push({ ...c, pts: orient(c.pts), base: r2(heightAt(...centroid(c.pts))) });
 for (const c of canopies) c.base ??= r2(heightAt(...centroid(c.pts)));
@@ -229,8 +246,8 @@ if (campus.bball) for (let i = areas.length - 1; i >= 0; i--) {
 }
 // A paved apron around the main block and Pixel Park so they don't sit in dry grass.
 areas.push({ kind: 'pave', pts: [[-92, -60], [62, -60], [62, 50], [-92, 50]] });
-// Beratana Agrahara lake is a reed-choked wetland today; its open ponds are authored in campus.json paving.
-for (const a of areas) if (/Berat[ae]na/.test(a.name ?? '') && a.kind === 'water') a.kind = 'wetland';
+// Beratana and Komapana Agrahara lakes are reed-choked or dry beds today; Beratena's open ponds are authored in campus.json paving.
+for (const a of areas) if (/Berat[ae]na|Komapana/.test(a.name ?? '') && a.kind === 'water') a.kind = 'wetland';
 areas.sort((a, b) => ORDER[a.kind] - ORDER[b.kind] || Math.abs(area(b.pts)) - Math.abs(area(a.pts)));
 
 // ---------- trees from imagery canopy ----------
