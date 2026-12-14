@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { ENV, SKY_GLSL } from '../env.js';
 import { PAL } from '../palette.js';
 import { slabPts, boxPts } from '../physics/collide.js';
 import { loadAround } from './stream.js';
@@ -170,7 +171,7 @@ function solarRows(batch, ring, y, phys) {
 /** Shared facade material: Lambert lighting + procedural windows, floor lines, plinth, lit windows at night. */
 export function facadeMaterial(noiseTex, indoor = 0) {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true });
-  m.userData.uniforms = { uNight: { value: 0 }, uNoise: { value: noiseTex }, uIndoor: { value: indoor } };
+  m.userData.uniforms = { uNight: { value: 0 }, uNoise: { value: noiseTex }, uIndoor: { value: indoor }, ...ENV };
   m.customProgramCacheKey = () => `facade${indoor ? '-in' : ''}`;
   m.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, m.userData.uniforms);
@@ -179,10 +180,11 @@ export function facadeMaterial(noiseTex, indoor = 0) {
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFac = aFac; vHalf = aHalf;');
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-varying vec4 vFac; varying float vHalf; uniform float uNight; uniform sampler2D uNoise; uniform float uIndoor;
+varying vec4 vFac; varying float vHalf; uniform sampler2D uNoise; uniform float uIndoor;
+${SKY_GLSL}
 const vec3 GLASS = vec3(${hex3(PAL.glass)}); const vec3 GLASS_SKY = vec3(${hex3(PAL.glassSky)}); const vec3 LIT = vec3(${hex3(PAL.litWindow)});`)
       .replace('#include <color_fragment>', `#include <color_fragment>
-float litAmt = 0.0, dayPane = 0.0;
+float litAmt = 0.0, dayPane = 0.0, winAmt = 0.0;
 float st = vFac.z;
 if (st > -0.5) {
   float u = vFac.x, y = vFac.y, top = vFac.w;
@@ -233,14 +235,30 @@ if (st > -0.5) {
   if (st < 6.5) win *= edgeOK * band;
   if (st < 7.5) diffuseColor.rgb *= mix(0.72, 1.0, smoothstep(-0.2, 0.15, y));
   vec3 glass = mix(GLASS, GLASS_SKY, 0.15 + 0.5 * fy);
-  diffuseColor.rgb = mix(diffuseColor.rgb, glass, win);
+  diffuseColor.rgb = mix(diffuseColor.rgb, glass * 0.55, win);
+  winAmt = win * (1.0 - uIndoor);
   float r = texelFetch(uNoise, ivec2(mod(vec2(cell * 7.0 + fl * 3.0, fl * 11.0 + cell), 256.0)), 0).r;
   litAmt = win * step(0.52, r) * uNight * (0.6 + 0.4 * fract(r * 13.0));
 }`)
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += LIT * litAmt * 1.6 + vec3(0.75, 0.8, 0.88) * dayPane * (1.0 - uNight) * 0.85 + diffuseColor.rgb * uIndoor * (1.0 - dayPane);');
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + GLASS_REFLECT + '\ntotalEmissiveRadiance += LIT * litAmt * 1.6 + vec3(0.75, 0.8, 0.88) * dayPane * (1.0 - uNight) * 0.85 + diffuseColor.rgb * uIndoor * (1.0 - dayPane);');
   };
   return m;
 }
+// Window glass mirrors the sky: Fresnel-weighted sky colour along the reflected view ray, plus a hard sun glint.
+// Each pane gets a slight random tilt so a facade doesn't read as one flat mirror. Unlit windows only; at night the
+// reflection fades and the lit rooms take over.
+const GLASS_REFLECT = `
+if (winAmt > 0.0) {
+  vec3 Vv = normalize(vViewPosition);
+  vec3 Nv = normalize(normal);
+  vec3 Rw = inverseTransformDirection(reflect(Vv, Nv), viewMatrix);
+  float tilt = texelFetch(uNoise, ivec2(mod(vec2(floor(vFac.x / 1.2) * 7.0, floor(vFac.y / 3.5) * 13.0 + 5.0), 256.0)), 0).r - 0.5;
+  Rw = normalize(Rw + vec3(tilt * 0.06, tilt * 0.04, -tilt * 0.05));
+  float cosT = clamp(dot(-Vv, Nv), 0.0, 1.0);
+  float fres = 0.05 + 0.4 * pow(1.0 - cosT, 4.0);
+  vec3 refl = envSky(Rw) * fres * 0.6 + envGlint(Rw, 1400.0) * 0.5;
+  totalEmissiveRadiance += refl * winAmt * (1.0 - litAmt) * (1.0 - 0.85 * uNight);
+}`;
 const hex3 = h => { const c = new THREE.Color(h); return `${c.r.toFixed(3)}, ${c.g.toFixed(3)}, ${c.b.toFixed(3)}`; };
 
 /** Buildings stay in ~250 m chunks. Only chunks near the player are meshed; the rest mount as they approach.

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { PAL } from '../palette.js';
+import { ENV } from '../env.js';
 import { loadAround } from './stream.js';
 
 // Tree prototypes. Positions and crown sizes come from canopy detected in imagery at bake time (type 0-3), palms
@@ -25,6 +26,51 @@ function crown(blobs, seed, detail = 1) {
   const p = g.attributes.position, n = g.attributes.normal, c = new THREE.Vector3(0, blobs[0][1], 0), v = new THREE.Vector3();
   for (let i = 0; i < p.count; i++) { v.set(p.getX(i), p.getY(i), p.getZ(i)).sub(c); v.y *= 1.6; v.normalize(); n.setXYZ(i, v.x, v.y, v.z); }
   return g;
+}
+// Foliage: leafy light-and-shadow breakup from 3D noise, darker toward the crown's underside and core, a sunlit
+// glow where light comes through the leaves toward the camera, and a slow wind sway that grows toward the top.
+function foliageMaterial() {
+  const m = new THREE.MeshLambertMaterial({ color: '#ffffff' });
+  m.customProgramCacheKey = () => 'foliage';
+  m.onBeforeCompile = sh => {
+    sh.uniforms.uTime = ENV.uTime; sh.uniforms.uSunDir = ENV.uSunDir; sh.uniforms.uSunCol = ENV.uSunCol; sh.uniforms.uNight = ENV.uNight;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform float uTime; varying vec3 vLeafW; varying float vLeafY;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vLeafY = position.y;
+        #ifdef USE_INSTANCING
+          vec2 ph = instanceMatrix[3].xz * 0.13;
+        #else
+          vec2 ph = vec2(0.0);
+        #endif
+        float sway = max(position.y, 0.0) * 0.035;
+        transformed.x += sin(uTime * 1.3 + ph.x + position.z * 1.7) * sway;
+        transformed.z += cos(uTime * 1.1 + ph.y + position.x * 1.9) * sway * 0.8;
+        #ifdef USE_INSTANCING
+          vLeafW = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
+        #else
+          vLeafW = (modelMatrix * vec4(transformed, 1.0)).xyz;
+        #endif`);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+        uniform vec3 uSunDir, uSunCol; uniform float uNight; varying vec3 vLeafW; varying float vLeafY;
+        float lh(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+        float ln(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(mix(lh(i), lh(i + vec3(1,0,0)), f.x), mix(lh(i + vec3(0,1,0)), lh(i + vec3(1,1,0)), f.x), f.y),
+                     mix(mix(lh(i + vec3(0,0,1)), lh(i + vec3(1,0,1)), f.x), mix(lh(i + vec3(0,1,1)), lh(i + vec3(1,1,1)), f.x), f.y), f.z); }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        float fd = length(cameraPosition - vLeafW);
+        float leaf = ln(vLeafW * 2.3) * 0.6 + ln(vLeafW * 6.1) * 0.4;
+        float clump = ln(vLeafW * 0.7);
+        float detail = 1.0 - smoothstep(40.0, 160.0, fd);
+        diffuseColor.rgb *= mix(1.0, 0.62 + 0.62 * leaf, detail) * (0.82 + 0.3 * clump);
+        diffuseColor.rgb *= mix(0.55, 1.08, smoothstep(0.05, 1.1, vLeafY));`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        vec3 toCam = normalize(vLeafW - cameraPosition);
+        float through = pow(max(dot(toCam, uSunDir), 0.0), 5.0);
+        totalEmissiveRadiance += diffuseColor.rgb * uSunCol * through * 0.55 * (1.0 - uNight) * step(0.0, uSunDir.y);`);
+  };
+  return m;
 }
 function mergeGeos(list) {
   let count = 0; for (const g of list) count += g.attributes.position.count;
@@ -71,7 +117,7 @@ const chunkSeed = key => {
 
 export function buildTrees(world, heightAt, phys) {
   const group = new THREE.Group(); group.name = 'trees';
-  const crownMat = new THREE.MeshLambertMaterial({ color: '#ffffff' });
+  const crownMat = foliageMaterial();
   const trunkMat = new THREE.MeshLambertMaterial({ color: PAL.trunk });
   const palmMat = new THREE.MeshLambertMaterial({ color: '#ffffff', side: THREE.DoubleSide });
   const palmTrunkMat = new THREE.MeshLambertMaterial({ color: PAL.palmTrunk });
