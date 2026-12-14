@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { HEAD, LOOKS, hang, limbPose, metricsOf, normalizeLook } from './character.js';
+import { modelPiece } from './models.js';
 
 // Campus crowd. Body parts are InstancedMeshes, posed with the same knees and elbows as the player.
 // Walkers follow the baked path graph. A fast vehicle puts one student into the ragdoll; everyone else stays a capsule.
@@ -35,7 +36,7 @@ function mergePos(a, b) {
 const KEYS = Object.keys(PARTS);
 const DOUBLED = new Set(['sleeve', 'fore', 'thigh', 'shin', 'foot']);
 const UP = new THREE.Vector3(0, 1, 0);
-const FAR = 260, NEAR = 240;
+const FAR = 260, NEAR = 240, HI = 45, CAP = 150;
 const fill = m => { m.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * 0.16;'); }; m.customProgramCacheKey = () => 'npcfill'; return m; };
 
 function rollLook(rnd) {
@@ -78,33 +79,52 @@ export class Crowd {
       const im = new THREE.InstancedMesh(geo, m, count);
       im.castShadow = shadow; im.receiveShadow = false; im.frustumCulled = false; scene.add(im); return im;
     };
-    this.im = {};
-    for (const k of KEYS) {
-      const count = DOUBLED.has(k) ? n * 2 : n;
-      const shadow = k === 'torso' || k === 'hoodie' || k === 'head' || k === 'thigh' || k === 'shin';
-      this.im[k] = mk(PARTS[k](), count, k === 'head' ? matV : mat, shadow);
-    }
-    const c = new THREE.Color();
-    this.list.forEach((p, i) => {
-      const L = p.look, shirt = LOOKS.shirt[L.shirt], skin = LOOKS.skin[L.skin], pants = LOOKS.pants[L.pants], hair = LOOKS.hair[L.hair];
-      this.im.torso.setColorAt(i, c.set(shirt)); this.im.hoodie.setColorAt(i, c.set(shirt).multiplyScalar(0.92));
-      this.im.head.setColorAt(i, c.set(skin)); this.im.hair.setColorAt(i, c.set(hair)); this.im.hairL.setColorAt(i, c.set(hair)); this.im.beard.setColorAt(i, c.set(hair));
-      this.im.glasses.setColorAt(i, c.set('#1a1c1e'));
-      this.im.bag.setColorAt(i, c.set(['#3b3f46', '#1f2a44', '#5a2e2e', '#2f3a2f'][i % 4]));
-      this.im.hipbag.setColorAt(i, c.set(['#6a4a32', '#2c2a28', '#8a6a45', '#1f2a44'][i % 4]));
-      for (const k of [0, 1]) {
-        this.im.sleeve.setColorAt(i * 2 + k, c.set(shirt));
-        this.im.fore.setColorAt(i * 2 + k, c.set(skin));
-        this.im.thigh.setColorAt(i * 2 + k, c.set(pants));
-        this.im.shin.setColorAt(i * 2 + k, c.set(pants));
-        this.im.foot.setColorAt(i * 2 + k, c.set('#2a2624'));
+    // Two levels of detail. Every student has a slot in the box set (`im`, one per student). Students within HI
+    // metres of the camera borrow one of CAP slots in the Blender set (`hi`, tools/blender/people.py) and are
+    // drawn there instead, so the detailed meshes cost CAP students, not the whole crowd.
+    const set = (count, hi) => {
+      const out = {};
+      for (const k of KEYS) {
+        const shadow = k === 'torso' || k === 'hoodie' || k === 'head' || k === 'thigh' || k === 'shin';
+        const geo = (hi && modelPiece('people', k, k === 'head')) || PARTS[k]();
+        out[k] = mk(geo, DOUBLED.has(k) ? count * 2 : count, k === 'head' ? matV : mat, shadow);
       }
-    });
-    for (const mesh of Object.values(this.im)) if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      return out;
+    };
+    this.im = set(n, false);
+    this._c = new THREE.Color();
+    this.list.forEach((p, i) => this.#paint(this.im, i, p, i));
+    this.hi = modelPiece('people', 'torso') ? set(CAP, true) : null;
+    this.free = this.hi ? Array.from({ length: CAP }, (_, k) => CAP - 1 - k) : [];
+    this._hide = new THREE.Matrix4().makeScale(0, 0, 0);
+    if (this.hi) for (let j = 0; j < CAP; j++) this.#hideIn(this.hi, j);
+    for (const set of [this.im, this.hi]) if (set) for (const mesh of Object.values(set)) if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     this._m = new THREE.Matrix4(); this._root = new THREE.Matrix4(); this._v = new THREE.Vector3(); this._v2 = new THREE.Vector3();
     this._s = new THREE.Vector3(); this._s2 = new THREE.Vector3(); this._q = new THREE.Quaternion(); this._q2 = new THREE.Quaternion();
-    this._e = new THREE.Euler(); this._r = new THREE.Matrix4(); this._t = new THREE.Matrix4(); this._hide = new THREE.Matrix4().makeScale(0, 0, 0);
+    this._e = new THREE.Euler(); this._r = new THREE.Matrix4(); this._t = new THREE.Matrix4();
     this.frame = 0;
+  }
+  /** Colour student i (list index) into slot j of a set. */
+  #paint(im, j, p, i) {
+    const c = this._c, L = p.look, shirt = LOOKS.shirt[L.shirt], skin = LOOKS.skin[L.skin], pants = LOOKS.pants[L.pants], hair = LOOKS.hair[L.hair];
+    im.torso.setColorAt(j, c.set(shirt)); im.hoodie.setColorAt(j, c.set(shirt).multiplyScalar(0.92));
+    im.head.setColorAt(j, c.set(skin)); im.hair.setColorAt(j, c.set(hair)); im.hairL.setColorAt(j, c.set(hair)); im.beard.setColorAt(j, c.set(hair));
+    im.glasses.setColorAt(j, c.set('#1a1c1e'));
+    im.bag.setColorAt(j, c.set(['#3b3f46', '#1f2a44', '#5a2e2e', '#2f3a2f'][i % 4]));
+    im.hipbag.setColorAt(j, c.set(['#6a4a32', '#2c2a28', '#8a6a45', '#1f2a44'][i % 4]));
+    for (const k of [0, 1]) {
+      im.sleeve.setColorAt(j * 2 + k, c.set(shirt));
+      im.fore.setColorAt(j * 2 + k, c.set(skin));
+      im.thigh.setColorAt(j * 2 + k, c.set(pants));
+      im.shin.setColorAt(j * 2 + k, c.set(pants));
+      im.foot.setColorAt(j * 2 + k, c.set('#2a2624'));
+    }
+  }
+  #hideIn(im, j) {
+    for (const k of KEYS) {
+      if (DOUBLED.has(k)) { im[k].setMatrixAt(j * 2, this._hide); im[k].setMatrixAt(j * 2 + 1, this._hide); }
+      else im[k].setMatrixAt(j, this._hide);
+    }
   }
   #npc(o) {
     const look = rollLook(this.rnd);
@@ -191,17 +211,21 @@ export class Crowd {
       if (p.down) { this.#hide(i); dirty = true; continue; }
       if (p.mode === 'walk') this.#walk(p, dt, player);
       else if (p.mode === 'stand') p.sway += dt;
-      this.#poseOne(p, i);
+      const near = this.hi && d2 < (p.slot >= 0 ? HI + 4 : HI) ** 2;
+      if (near && !(p.slot >= 0) && this.free.length) {
+        p.slot = this.free.pop(); this.#paint(this.hi, p.slot, p, i); this.#hideIn(this.im, i);
+        for (const mesh of Object.values(this.hi)) if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      } else if (!near && p.slot >= 0) this.#release(p);
+      if (p.slot >= 0) this.#poseOne(p, p.slot, this.hi); else this.#poseOne(p, i, this.im);
       dirty = true;
     }
-    if (dirty) for (const m of Object.values(this.im)) m.instanceMatrix.needsUpdate = true;
+    if (dirty) for (const set of [this.im, this.hi]) if (set) for (const m of Object.values(set)) m.instanceMatrix.needsUpdate = true;
   }
   #hide(i) {
-    for (const k of KEYS) {
-      if (DOUBLED.has(k)) { this.im[k].setMatrixAt(i * 2, this._hide); this.im[k].setMatrixAt(i * 2 + 1, this._hide); }
-      else this.im[k].setMatrixAt(i, this._hide);
-    }
+    this.#hideIn(this.im, i);
+    if (this.list[i].slot >= 0) this.#release(this.list[i]);
   }
+  #release(p) { this.#hideIn(this.hi, p.slot); this.free.push(p.slot); p.slot = -1; }
   #walk(p, dt, player) {
     if (p.wait > 0) { p.wait -= dt; p.speed = Math.max(0, p.speed - dt * 3); return; }
     if (!p.path || p.k >= p.path.length) {
@@ -228,8 +252,8 @@ export class Crowd {
     if (g < p.y - 0.6) { p.x = ox; p.z = oz; p.path = null; } else p.y = g;
     p.phase += (p.speed * dt / 1.4) * Math.PI;
   }
-  #poseOne(p, i) {
-    const im = this.im, m = p.met, L = p.look;
+  #poseOne(p, i, im) {
+    const m = p.met, L = p.look;
     const sit = p.mode === 'sit', walk = p.mode === 'walk' && p.speed > 0.15;
     const P = limbPose(p.phase, walk ? Math.min(1, p.speed / 1.6) : 0, sit ? 'sit' : null);
     const bob = walk ? Math.abs(Math.cos(p.phase)) * 0.04 : Math.sin(p.sway * 1.3) * 0.006;
