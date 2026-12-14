@@ -9,7 +9,7 @@ const gpu = process.argv.includes('--gpu');
 const server = useDist ? await preview({ preview: { port: 5198 }, logLevel: 'error' }) : await createServer({ logLevel: 'error', server: { port: 5198 } });
 if (!useDist) await server.listen();
 const base = server.resolvedUrls.local[0];
-const browser = await chromium.launch({ args: gpu ? ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const browser = await chromium.launch({ executablePath: process.env.PW_CHROMIUM || undefined, args: gpu ? ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
 const errors = [];
 page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
