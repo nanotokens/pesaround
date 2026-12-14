@@ -6,6 +6,7 @@ import { buildInteriors } from './world/interiors.js';
 import { buildProps } from './world/props.js';
 import { buildDecks } from './world/decks.js';
 import { buildRoads } from './world/roads.js';
+import { buildCover } from './world/cover.js';
 import { buildTrees } from './world/trees.js';
 import { Spatial } from './world/spatial.js';
 import { createSky } from './sky.js';
@@ -133,6 +134,7 @@ async function boot() {
   await Promise.race([document.fonts?.load("800 40px 'JetBrains Mono'"), new Promise(r => setTimeout(r, 3000))]).catch(() => {});
   const props = buildProps(world, facade, heightAt, phys); scene.add(props);
   scene.add(buildRoads(world, heightAt, noise));
+  const cover = buildCover(world, heightAt); scene.add(cover);
   scene.add(buildDecks(world, heightAt, phys));
   await tick();
   const trees = buildTrees(world, heightAt, phys); scene.add(trees);
@@ -425,6 +427,7 @@ async function boot() {
       }
     }
     trees.userData.updateLOD(camera.position);
+    cover.userData.update(camera.position);
     garage.lod(camera.position, dt);
     interiors.userData.update(dt, camera.position);
     if (mode !== 'title') lifts.update(dt, mode === 'play' ? player : null);
