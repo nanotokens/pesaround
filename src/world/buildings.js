@@ -5,7 +5,7 @@ import { slabPts, boxPts } from '../physics/collide.js';
 import { loadAround } from './stream.js';
 
 // Facade styles (aFac.z). Windows, floor lines and plinths are drawn by one shared shader from these attributes.
-export const STYLE = { plain: 0, beige: 0, pes: 1, pesLight: 1, ribbon: 2, shed: 3, kiosk: 4, glass: 5, pesGrid: 6, inner: 7, floor: 8, court: 9, pixel: 10, strip: 11 };
+export const STYLE = { plain: 0, beige: 0, pes: 1, pesLight: 1, ribbon: 2, shed: 3, kiosk: 4, glass: 5, pesGrid: 6, inner: 7, floor: 8, court: 9, pixel: 10, strip: 11, mrd: 12 };
 const LEVEL = 3.5;
 const col = new THREE.Color();
 
@@ -247,6 +247,33 @@ if (st > -0.5) {
     float w0 = step(0.22, fu) * step(fu, 0.78) * step(0.3, fy) * step(fy, 0.78);
     float rev = step(0.16, fu) * step(fu, 0.84) * step(0.24, fy) * step(fy, 0.84) * (1.0 - w0);
     win = w0; diffuseColor.rgb *= 1.0 - 0.18 * rev * band * edgeOK;
+  } else if (st > 11.5) {
+    // MRD Student Center (campus photo, 2025): two storeys of exposed brick with ribbon windows, a white storey
+    // with grey-framed windows, and a charcoal perforated (jali) box on top.
+    float fu = fract(u / 3.0 + 0.5); cell = floor(u / 3.0 + 0.5);
+    vec2 bg = vec2(u / 0.23 + 0.5 * mod(floor(y / 0.075), 2.0), y / 0.075);
+    float joint = step(fract(bg.x), 0.08) + step(fract(bg.y), 0.12);
+    vec3 brick = vec3(0.58, 0.27, 0.17) * (0.9 + 0.12 * texelFetch(uNoise, ivec2(mod(floor(bg), 256.0)), 0).g);
+    brick = mix(brick, vec3(0.5, 0.42, 0.36), min(joint, 1.0) * 0.5);
+    vec3 c = brick;
+    if (fl < 0.5) {
+      win = step(0.1, fract(u / 6.0)) * step(fract(u / 6.0), 0.45) * step(0.04, fy) * step(fy, 0.8);
+    } else if (fl < 1.5) {
+      win = step(0.45, fy) * step(fy, 0.62) * step(0.06, fract(u / 1.2)) * edgeOK;
+      c = mix(c, vec3(0.33, 0.33, 0.35), step(0.9, fy));
+    } else if (fl < 2.5) {
+      c = vec3(0.9, 0.9, 0.88);
+      float fr = step(0.2, fu) * step(fu, 0.8) * step(0.28, fy) * step(fy, 0.8);
+      win = step(0.24, fu) * step(fu, 0.76) * step(0.32, fy) * step(fy, 0.76);
+      c = mix(c, vec3(0.32, 0.33, 0.35), fr * (1.0 - win));
+    } else {
+      vec2 jg = fract(vec2(u, y) / 0.42);
+      float hole = step(0.25, jg.x) * step(jg.x, 0.75) * step(0.25, jg.y) * step(jg.y, 0.75);
+      c = mix(vec3(0.24, 0.25, 0.27), vec3(0.12, 0.12, 0.13), hole * step(0.08, fy + fl - 3.0) * band);
+      win = 0.0; cell = floor(u / 0.42);
+    }
+    diffuseColor.rgb = c;
+    win *= band * edgeOK;
   } else if (st > 10.5) {
     // Pixel Park's entrance strip: three floors of blue curtain glass, then two of recessed yellow balconies.
     float k = mod(fl, 5.0), glassF = step(k, 2.5);

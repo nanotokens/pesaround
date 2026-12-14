@@ -10,7 +10,7 @@
   "remove": [315319359, 520321682, 345017070, 345017071, 345017150, 345015227, 345016906, 1456460837],
 
   "osm": {
-    "1349913932": { "name": "MRD Block", "levels": 5, "height": 19.5, "style": "beige", "solar": true, "campus": true, "pad": "north" },
+    "1349913932": { "name": "MRD Student Center", "levels": 5, "height": 19.5, "style": "mrd", "wall": "#3d3f43", "solar": true, "campus": true, "pad": "north" },
     "1267842328": { "name": "PES University Hospital", "levels": 4, "height": 16, "style": "pesLight", "campus": true, "pad": "north",
       "pts": [[284.63, -155.44], [254.07, -57.92], [244.43, -60.94], [256.7, -100.3], [214.8, -113.4], [202.53, -74.07], [94.8, -107.84], [125.37, -205.35]] },
     "315319360": { "name": "Boys Hostel", "levels": 5, "height": 19.5, "style": "pes", "campus": true, "pad": "north" },
@@ -117,6 +117,7 @@
   "stage": { "frame": "main", "pts": [[38, -12], [44, -12], [44, 4], [38, 4]], "h": 0.9 },
 
   "paving": [
+    { "kind": "pave", "_note": "MRD forecourt: grey interlocking pavers (2025 photo)", "pts": [[130.64, -236.84], [220.4, -208.68], [216.81, -197.23], [127.05, -225.39]] },
     { "kind": "plaza", "star": { "c": [40, -30], "r0": 7, "r1": 13, "n": 4, "rot": 45 } },
     { "kind": "court", "frame": "main", "pts": [[-23, -24], [-4, -24], [-4, 12], [-9, 12], [-9, 45], [-23, 45]] },
     { "kind": "court", "frame": "main", "pts": [[10, -24], [47, -24], [47, 12], [10, 12]] }
@@ -148,7 +149,8 @@
     { "text": "PES UNIVERSITY", "sub": "ELECTRONIC CITY CAMPUS", "x": -205, "z": 296, "rot": 0.6, "w": 7, "h": 2.2, "y": 1.2 },
     { "text": "PES UNIVERSITY", "sub": "SCHOOL OF ENGINEERING", "x": 49, "z": -36, "rot": 2.36, "w": 6, "h": 1.4, "y": 0.6 },
     { "text": "PIXEL PARK", "sub": "FOOD COURT · OFFICES", "x": 32, "z": -61.5, "rot": 3.14, "w": 5, "h": 1.2, "y": 0.6 },
-    { "text": "MRD BLOCK", "sub": "AUDITORIUM", "x": 175, "z": -203, "rot": 2.84, "w": 5, "h": 1.2, "y": 0.6 },
+    { "text": "MRD BLOCK", "sub": "STUDENT CENTER", "x": 175, "z": -203, "rot": 2.84, "w": 5, "h": 1.2, "y": 0.6 },
+    { "text": "MRD STUDENT CENTER", "letters": "#4a4d52", "wall": true, "x": 156.36, "z": -228.65, "rot": -0.3036, "w": 15, "h": 1.1, "y": 6.75 },
     { "text": "KIMS HOSPITALS", "sub": "ELECTRONIC CITY", "x": 210, "z": -58, "rot": 0.3, "w": 6, "h": 1.4, "y": 0.6 },
     { "text": "PES FOOD POINT", "sub": "CRICKET GROUND", "x": 53, "z": 114, "rot": 3.14, "w": 4.2, "h": 1.1, "y": 0.5 }
   ],

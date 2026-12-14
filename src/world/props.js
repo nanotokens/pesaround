@@ -128,17 +128,23 @@ function signboard(s, phys) {
   const g = new THREE.Group();
   const cv = document.createElement('canvas'), W = 1024, H = Math.round((W * s.h) / s.w);
   cv.width = W; cv.height = H; const x = cv.getContext('2d');
-  x.fillStyle = '#c4673f'; x.fillRect(0, 0, W, H);
-  x.fillStyle = '#fff4e6'; x.textAlign = 'center'; x.textBaseline = 'middle';
-  x.font = `800 ${Math.round(H * 0.34)}px 'JetBrains Mono', ui-monospace, monospace`; x.fillText(s.text, W / 2, H * (s.sub ? 0.4 : 0.5));
+  // Letters mounted straight on a wall (MRD's lettering) have no board behind them.
+  if (!s.letters) { x.fillStyle = '#c4673f'; x.fillRect(0, 0, W, H); }
+  x.fillStyle = s.letters ?? '#fff4e6'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  const fs = s.letters ? H * 0.9 : H * 0.34;
+  x.font = `${s.letters ? 700 : 800} ${Math.round(fs)}px ${s.letters ? 'Arial, sans-serif' : "'JetBrains Mono', ui-monospace, monospace"}`;
+  if (s.letters) {
+    // Stretch the lettering to the board's width, like letters spaced out along a facade.
+    const m = x.measureText(s.text).width; x.save(); x.translate(W / 2, H / 2); x.scale(W * 0.97 / m, 1); x.fillText(s.text, 0, 0); x.restore();
+  } else x.fillText(s.text, W / 2, H * (s.sub ? 0.4 : 0.5));
   if (s.sub) { x.globalAlpha = 0.85; x.font = `400 ${Math.round(H * 0.14)}px 'JetBrains Mono', ui-monospace, monospace`; x.fillText(s.sub.split('').join(String.fromCharCode(8202)), W / 2, H * 0.76); }
   const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
-  const face = new THREE.Mesh(new THREE.PlaneGeometry(s.w, s.h), new THREE.MeshLambertMaterial({ map: tex }));
-  const back = new THREE.Mesh(new THREE.BoxGeometry(s.w + 0.12, s.h + 0.12, 0.1), new THREE.MeshLambertMaterial({ color: '#3b3330' }));
-  face.position.z = 0.051; g.add(back, face);
+  const face = new THREE.Mesh(new THREE.PlaneGeometry(s.w, s.h), new THREE.MeshLambertMaterial({ map: tex, transparent: !!s.letters, alphaTest: s.letters ? 0.4 : 0 }));
+  face.position.z = 0.051; g.add(face);
+  if (!s.letters) g.add(new THREE.Mesh(new THREE.BoxGeometry(s.w + 0.12, s.h + 0.12, 0.1), new THREE.MeshLambertMaterial({ color: '#3b3330' })));
   if (!s.wall) for (const d of [-s.w * 0.35, s.w * 0.35]) { const post = new THREE.Mesh(new THREE.BoxGeometry(0.14, s.y + s.h / 2, 0.14), new THREE.MeshLambertMaterial({ color: '#4a4440' })); post.position.set(d, -(s.y + s.h / 2) / 2, -0.06); g.add(post); }
   g.position.set(s.x, (s.wall ? s.y : (s.ground ?? 0) + s.y + s.h / 2), s.z); g.rotation.y = s.rot;
-  if (phys && !s.wall) {
+  if (phys && !s.wall && !s.letters) {
     // Same placement as the group: board centred at g.position, posts behind it reaching the ground.
     const cy = g.position.y, c = Math.cos(s.rot), sn = Math.sin(s.rot), at = (u, v) => [s.x + u * c + v * sn, s.z - u * sn + v * c];
     phys.push([boxPts(s.x, s.z, s.w + 0.12, 0.1, s.rot), cy - (s.h + 0.12) / 2, cy + (s.h + 0.12) / 2]);
