@@ -60,7 +60,28 @@ export function buildInteriors(world, facade, phys) {
   let linked = null, onMesh = () => {}, angle = 0;
   const solid = (shape, y0, y1, kind) => { if (linked) linked.addSolid(shape, y0, y1, kind); else phys?.push([shape, y0, y1, kind]); };
 
+  // Furniture and tube lights draw only within DETAIL metres of the camera: through a window you can't tell a
+  // classroom's benches from 100 m, and a campus of them is over a million triangles. Each instanced set keeps
+  // its full matrix list and packs the near ones to the front (mesh.count) whenever the camera has moved a bit.
+  const DETAIL = 70, packs = [], lastAt = new THREE.Vector2(1e9, 1e9);
+  const packable = (mesh, xz) => packs.push({ mesh, src: mesh.instanceMatrix.array.slice(), xz });
+  const repack = cam => {
+    if (Math.abs(cam.x - lastAt.x) < 4 && Math.abs(cam.z - lastAt.y) < 4) return;
+    lastAt.set(cam.x, cam.z);
+    const r2 = DETAIL * DETAIL;
+    for (const P of packs) {
+      const dst = P.mesh.instanceMatrix.array; let n = 0;
+      for (let i = 0; i < P.xz.length / 2; i++) {
+        if ((P.xz[i * 2] - cam.x) ** 2 + (P.xz[i * 2 + 1] - cam.z) ** 2 > r2) continue;
+        if (n !== i) dst.set(P.src.subarray(i * 16, i * 16 + 16), n * 16);
+        n++;
+      }
+      P.mesh.count = n; P.mesh.visible = n > 0;
+      const m = P.mesh.instanceMatrix; m.clearUpdateRanges(); m.addUpdateRange(0, n * 16); m.needsUpdate = true;
+    }
+  };
   group.userData.loadAround = (x, z, radius, budget = 1) => loadAround(pending, CELL, x, z, radius, budget, (_key, cell) => {
+    lastAt.set(1e9, 1e9);
     const batch = new Batch();
     for (const w of cell.walls) {
       if (w.t === 0 || w.skin) {
@@ -119,12 +140,12 @@ export function buildInteriors(world, facade, phys) {
         }
       });
       im.castShadow = false; im.receiveShadow = true; im.computeBoundingSphere(); im.name = `furn:${type}`;
-      group.add(im); onMesh(im);
+      group.add(im); onMesh(im); packable(im, Float32Array.from(list.flatMap(r => [r[1], r[2]])));
     }
     if (cell.lights.length) {
       const tube = new THREE.InstancedMesh(tubeGeo, tubeMat, cell.lights.length);
       cell.lights.forEach(([x0, z0, y, rot], i) => { e.set(0, rot, 0); q.setFromEuler(e); tube.setMatrixAt(i, m4.compose(p.set(x0, y, z0), q, s.set(1, 1, 1))); });
-      tube.computeBoundingSphere(); group.add(tube);
+      tube.computeBoundingSphere(); group.add(tube); packable(tube, Float32Array.from(cell.lights.flatMap(L => [L[0], L[1]])));
     }
     if (cell.fans.length) {
       const fan = new THREE.InstancedMesh(fanGeo, mat, cell.fans.length);
@@ -136,6 +157,7 @@ export function buildInteriors(world, facade, phys) {
   group.userData.use = s => { linked = s; };
   group.userData.arm = fn => { onMesh = fn; };
   group.userData.update = (dt, cam) => {
+    if (cam) repack(cam);
     angle += dt * 9;
     for (const F of fanSets) {
       let n = 0;

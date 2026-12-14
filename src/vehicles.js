@@ -335,6 +335,36 @@ export function modelGeometry(key) {
   return CACHE[key];
 }
 export { MODELS };
+/** Thin the baked parking to about 60% (the buses and the featured show vehicles all stay) and drop any vehicle
+ *  whose footprint overlaps one already placed, so no two are ever parked inside each other. Deterministic, so a
+ *  vehicle keeps its id (`p<i>`) and spot between visits. */
+function tidyParking(list) {
+  const keep = [], hash = i => { let h = Math.imul(i + 1, 2654435761) >>> 0; h ^= h >>> 15; return (Math.imul(h, 2246822519) >>> 0) / 4294967296; };
+  const box = v => { const M = MODELS[v.m]; return { x: v.x, z: v.z, h: v.h, hl: M.len / 2 + 0.15, hw: M.width / 2 + 0.12, r: Math.hypot(M.len / 2 + 0.15, M.width / 2 + 0.12) }; };
+  const overlap = (a, b) => {
+    if (Math.hypot(a.x - b.x, a.z - b.z) > a.r + b.r) return false;
+    const axes = [a.h, b.h].flatMap(h => [[Math.sin(h), Math.cos(h)], [Math.cos(h), -Math.sin(h)]]);
+    const span = (o, [ax, az]) => {
+      const f = Math.abs(Math.sin(o.h) * ax + Math.cos(o.h) * az) * o.hl + Math.abs(Math.cos(o.h) * ax - Math.sin(o.h) * az) * o.hw;
+      const c = o.x * ax + o.z * az; return [c - f, c + f];
+    };
+    return axes.every(ax => { const [a0, a1] = span(a, ax), [b0, b1] = span(b, ax); return a0 < b1 && b0 < a1; });
+  };
+  const order = list.map((v, i) => ({ ...v, i })).filter(v => MODELS[v.m]);
+  order.sort((a, b) => (b.c != null || b.m === 'bus') - (a.c != null || a.m === 'bus'));
+  for (const v of order) {
+    const fixed = v.c != null || v.m === 'bus';
+    if (!fixed && hash(v.i) > 0.6) continue;
+    const b = box(v);
+    if (keep.some(k => overlap(k.b, b))) continue;
+    keep.push({ v, b });
+  }
+  return keep.map(k => k.v).sort((a, b) => a.i - b.i);
+}
+const LOD_NEAR = 55, HIDE = new THREE.Matrix4().makeScale(0, 0, 0);
+const LOW = {};
+/** The procedural build of a model in one geometry: the far stand-in for its Blender version. */
+function lowGeometry(key) { return (LOW[key] ??= merge(MODELS[key].build(), () => true)); }
 
 const vmat = new THREE.MeshLambertMaterial({ vertexColors: true });
 const vmatTint = new THREE.MeshLambertMaterial({ vertexColors: true, color: 0xffffff });
@@ -423,24 +453,57 @@ export class Garage {
   constructor(scene, world, spatial) {
     this.scene = scene; this.spatial = spatial; this.live = []; this.inst = {}; this.parked = []; this.crowd = null;
     const byModel = {};
-    (world.vehicles ?? []).forEach((v, i) => { (byModel[v.m] ??= []).push({ ...v, i }); });
+    tidyParking(world.vehicles ?? []).forEach(v => { (byModel[v.m] ??= []).push(v); });
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), one = new THREE.Vector3(1, 1, 1), p = new THREE.Vector3();
     for (const [key, list] of Object.entries(byModel)) {
       const M = MODELS[key]; if (!M) continue;
       const im = new THREE.InstancedMesh(modelGeometry(key).all, vmatParked, list.length);
       im.castShadow = im.receiveShadow = true; im.name = `parked:${key}`;
+      // Far away the Blender model (thousands of triangles) swaps for the simple box build; see lod().
+      const lo = modelParts(key) ? new THREE.InstancedMesh(lowGeometry(key), vmatParked, list.length) : null;
+      if (lo) { lo.castShadow = lo.receiveShadow = true; lo.name = `parked-far:${key}`; }
       list.forEach((v, k) => {
         const y = spatial.groundAt(v.x, v.z);
         e.set(0, v.h, M.kind === 'bike' ? -0.13 : 0, 'YXZ'); q.setFromEuler(e);
-        im.setMatrixAt(k, m4.compose(p.set(v.x, y, v.z), q, one));
+        m4.compose(p.set(v.x, y, v.z), q, one);
+        im.setMatrixAt(k, m4);
         const col = v.c ?? M.colors[k % M.colors.length];
         im.setColorAt(k, new THREE.Color(col));
-        const rec = { key, x: v.x, z: v.z, y, h: v.h, color: col, im, k, id: `p${v.i}` };
+        if (lo) { lo.setMatrixAt(k, m4); lo.setColorAt(k, new THREE.Color(col)); }
+        const rec = { key, x: v.x, z: v.z, y, h: v.h, color: col, im, lo, k, id: `p${v.i}`, m: m4.clone(), near: true };
         rec.solids = this.#solidify(rec.id, M, v.x, y, v.z, v.h);
         this.parked.push(rec);
       });
       im.computeBoundingSphere();
       this.inst[key] = im; scene.add(im);
+      if (lo) { lo.computeBoundingSphere(); scene.add(lo); lo.count = 0; }
+    }
+    this._lodT = 0; this._lodDirty = true;
+  }
+  /** Parked vehicles: the detailed model within LOD_NEAR metres of the camera, the simple one beyond. Each
+   *  model's two instanced meshes are packed (near ones in the detailed mesh, far ones in the simple one) and draw
+   *  only their own count, so a far car costs its few hundred box triangles, not the Blender body. */
+  lod(cam, dt) {
+    if ((this._lodT -= dt) > 0) return; this._lodT = 0.3;
+    let change = this._lodDirty; this._lodDirty = false;
+    for (const r of this.parked) {
+      if (!r.lo || r.taken) continue;
+      const near = (r.x - cam.x) ** 2 + (r.z - cam.z) ** 2 < (r.near ? LOD_NEAR + 6 : LOD_NEAR) ** 2;
+      if (near !== r.near) { r.near = near; change = true; }
+    }
+    if (!change) return;
+    const fill = new Map(), c = new THREE.Color();
+    for (const r of this.parked) {
+      if (!r.lo) continue;
+      const f = fill.get(r.key) ?? { hi: 0, lo: 0 }; fill.set(r.key, f);
+      if (r.taken) continue;
+      const mesh = r.near ? r.im : r.lo, j = r.near ? f.hi++ : f.lo++;
+      mesh.setMatrixAt(j, r.m); mesh.setColorAt(j, c.set(r.color));
+    }
+    for (const [key, f] of fill) {
+      const hi = this.inst[key], lo = this.parked.find(r => r.key === key).lo;
+      hi.count = f.hi; lo.count = f.lo;
+      for (const m of [hi, lo]) { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
     }
   }
   #solidify(id, M, x, y, z, h) { return hullPrisms(M, x, y, z, h).map(([pts, y0, y1]) => this.spatial.cw.add(pts, y0, y1, 'vehicle', { id })); }
@@ -459,7 +522,8 @@ export class Garage {
   take(hit) {
     if (hit.live) { this.#unsolidify(hit.live.solids); hit.live.solids = null; return hit.live; }
     const p = hit.parked; p.taken = true;
-    p.im.setMatrixAt(p.k, new THREE.Matrix4().makeScale(0, 0, 0)); p.im.instanceMatrix.needsUpdate = true;
+    if (p.lo) { this._lodDirty = true; this._lodT = 0; } // repacked on the next lod()
+    else { p.im.setMatrixAt(p.k, HIDE); p.im.instanceMatrix.needsUpdate = true; }
     this.#unsolidify(p.solids); p.solids = null;
     const v = new Vehicle(p.key, p.color, p.x, p.z, p.h, p.y);
     v.id = p.id; this.live.push(v); this.scene.add(v.root);
