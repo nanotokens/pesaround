@@ -1,0 +1,46 @@
+// Gamepads with the browser's standard mapping (Xbox, PlayStation and most others). Buttons press the keys they
+// stand for, so every keyboard handler (ride, map, menu, camera, horn, lights) works unchanged; the sticks and
+// triggers are analog and go straight to the player.
+//
+//   Left stick   move / steer            Right stick  look
+//   RT / LT      throttle / brake        A (Cross)    jump, handbrake, fly up
+//   Y (Triangle) ride, get off, sit, lift   B (Circle)   wave / fly down
+//   X (Square)   horn                    LB           headlights
+//   RB or L3     run / boost             R3           first / third person
+//   View/Share   map                     Menu/Options pause
+
+const BUTTONS = { 0: 'Space', 1: 'KeyQ', 2: 'KeyH', 3: 'KeyE', 4: 'KeyL', 5: 'ShiftLeft', 8: 'KeyM', 9: 'Escape', 10: 'ShiftLeft', 11: 'KeyC' };
+const DEAD = 0.16;
+const axis = v => (Math.abs(v) < DEAD ? 0 : Math.sign(v) * (Math.abs(v) - DEAD) / (1 - DEAD));
+
+export function createGamepad(player, { onInput } = {}) {
+  const held = new Set();
+  let index = null;
+  addEventListener('gamepadconnected', e => { if (e.gamepad.mapping === 'standard' || index == null) index = e.gamepad.index; });
+  addEventListener('gamepaddisconnected', e => { if (e.gamepad.index === index) { index = null; release(); } });
+  const key = (type, code) => dispatchEvent(new KeyboardEvent(type, { code, key: code, bubbles: true }));
+  function release() {
+    for (const c of held) key('keyup', c);
+    held.clear();
+    player.pad.x = player.pad.y = 0; player.trig.gas = player.trig.brake = 0;
+  }
+  return {
+    get connected() { return index != null; },
+    poll(dt) {
+      if (index == null || !navigator.getGamepads) return;
+      const gp = navigator.getGamepads()[index];
+      if (!gp || !gp.connected) return;
+      const want = new Set();
+      let any = false;
+      for (const [b, code] of Object.entries(BUTTONS)) if (gp.buttons[b]?.pressed) { want.add(code); any = true; }
+      for (const c of want) if (!held.has(c)) key('keydown', c);
+      for (const c of held) if (!want.has(c)) key('keyup', c);
+      held.clear(); for (const c of want) held.add(c);
+      player.pad.x = axis(gp.axes[0] ?? 0); player.pad.y = axis(gp.axes[1] ?? 0);
+      player.trig.gas = gp.buttons[7]?.value ?? 0; player.trig.brake = gp.buttons[6]?.value ?? 0;
+      const lx = axis(gp.axes[2] ?? 0), ly = axis(gp.axes[3] ?? 0);
+      if (lx || ly) player.padLook(lx, ly, dt);
+      if (any || lx || ly || player.pad.x || player.pad.y || player.trig.gas > 0.05 || player.trig.brake > 0.05) onInput?.();
+    },
+  };
+}

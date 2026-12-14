@@ -62,7 +62,24 @@ export function createSound() {
     }
   }
 
+  /** Car horn: two detuned square tones through a speaker-like bandpass; scooters beep higher and thinner. */
+  function horn(kind = 'car', seconds = 0.45) {
+    if (!ctx || !master) return;
+    const now = ctx.currentTime, small = kind !== 'car';
+    const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = small ? 1500 : 900; f.Q.value = 1.4;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.exponentialRampToValueAtTime(small ? 0.16 : 0.22, now + 0.02);
+    g.gain.setValueAtTime(small ? 0.16 : 0.22, now + seconds - 0.05);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + seconds);
+    f.connect(g); g.connect(master);
+    for (const hz of small ? [520, 545] : [392, 494]) {
+      const o = ctx.createOscillator(); o.type = 'square'; o.frequency.value = hz;
+      o.connect(f); o.start(now); o.stop(now + seconds + 0.02);
+    }
+  }
   return {
+    horn,
     /** Call from a click or key. Safe to call often. */
     unlock() {
       if (dead) return;

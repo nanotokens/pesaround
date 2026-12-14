@@ -102,7 +102,7 @@ export class Crowd {
     this._m = new THREE.Matrix4(); this._root = new THREE.Matrix4(); this._v = new THREE.Vector3(); this._v2 = new THREE.Vector3();
     this._s = new THREE.Vector3(); this._s2 = new THREE.Vector3(); this._q = new THREE.Quaternion(); this._q2 = new THREE.Quaternion();
     this._e = new THREE.Euler(); this._r = new THREE.Matrix4(); this._t = new THREE.Matrix4();
-    this.frame = 0;
+    this.frame = 0; this.time = 0;
   }
   /** Colour student i (list index) into slot j of a set. */
   #paint(im, j, p, i) {
@@ -194,9 +194,45 @@ export class Crowd {
     }
     return { level: e, pan: e > 0.05 ? Math.max(-1, Math.min(1, side / e)) : 0 };
   }
+  /** Is a seated student already at (x, z)? */
+  occupied(x, z) {
+    for (const p of this.list) if (p.mode === 'sit' && !p.down && Math.abs(p.x - x) < 0.42 && Math.abs(p.z - z) < 0.42) return true;
+    return false;
+  }
+  /** The player waved: students close by and in view turn to them and wave back, a few at a time. */
+  greet(x, z, yaw) {
+    const fx = Math.sin(yaw), fz = Math.cos(yaw);
+    let n = 0;
+    for (const p of this.list) {
+      if (p.down || p.asleep || n >= 4) continue;
+      const dx = p.x - x, dz = p.z - z, d = Math.hypot(dx, dz);
+      if (d > 12 || d < 0.3 || (dx * fx + dz * fz) / d < 0.35 || this.rnd() < 0.25) continue;
+      const at = Math.atan2(-dx, -dz);
+      if (p.mode !== 'sit') p.facing = at;
+      if (p.mode === 'walk') p.wait = Math.max(p.wait || 0, 1.6);
+      p.waveMax = p.waveT = 1.3 + this.rnd() * 0.6 + d * 0.04; n++;
+    }
+    return n;
+  }
+  /** A horn: walkers on the road ahead hurry and step aside, the nearest ones jump out of the way. */
+  honk(x, z, heading) {
+    const fx = Math.sin(heading), fz = Math.cos(heading);
+    let n = 0;
+    for (const p of this.list) {
+      if (p.down || p.asleep || p.mode !== 'walk') continue;
+      const dx = p.x - x, dz = p.z - z, ahead = dx * fx + dz * fz, side = dx * fz - dz * fx;
+      if (ahead < 0 || ahead > 22 || Math.abs(side) > 4) continue;
+      p.hurry = 2.5 + this.rnd(); p.wait = 0;
+      const away = side >= 0 ? 1 : -1;
+      p.facing = Math.atan2(fx * 0.4 + fz * away, fz * 0.4 - fx * away);
+      if (ahead < 8) { p.x += fz * away * 0.35; p.z -= fx * away * 0.35; }
+      p.side = away; p.path = null; n++;
+    }
+    return n;
+  }
   update(dt, cam, player) {
     if (this.rag?.active && this.rag.owner === 'npc') this.rag.update(dt);
-    this.frame++;
+    this.frame++; this.time += dt;
     const cx = cam.x, cz = cam.z;
     let dirty = false;
     for (let i = 0; i < this.list.length; i++) {
@@ -209,6 +245,8 @@ export class Crowd {
       }
       p.asleep = false;
       if (p.down) { this.#hide(i); dirty = true; continue; }
+      if (p.waveT > 0) p.waveT -= dt;
+      if (p.hurry > 0) p.hurry -= dt;
       if (p.mode === 'walk') this.#walk(p, dt, player);
       else if (p.mode === 'stand') p.sway += dt;
       const near = this.hi && d2 < (p.slot >= 0 ? HI + 4 : HI) ** 2;
@@ -239,7 +277,7 @@ export class Crowd {
     const ex = tx - p.x, ez = tz - p.z, d = Math.hypot(ex, ez);
     if (d < 0.6) { p.node = p.path[p.k]; p.k++; if (p.k >= p.path.length && this.rnd() < 0.4) p.wait = 2 + this.rnd() * 6; return; }
     const blocked = player && Math.hypot(player.x - p.x, player.z - p.z) < 1.1 && ((player.x - p.x) * ex + (player.z - p.z) * ez) > 0;
-    const want = blocked ? 0 : p.base;
+    const want = blocked ? 0 : p.base * (p.hurry > 0 ? 2.1 : 1);
     p.speed += (want - p.speed) * Math.min(1, dt * 4);
     const want_f = Math.atan2(ex, ez); let df = want_f - p.facing; df = Math.atan2(Math.sin(df), Math.cos(df)); p.facing += df * Math.min(1, dt * 6);
     const ox = p.x, oz = p.z;
@@ -250,12 +288,12 @@ export class Crowd {
     if (p.stuck > 1.5) { p.stuck = 0; p.side = -p.side; p.path = null; p.wait = 0.5 + this.rnd(); }
     const g = this.groundAt(p.x, p.z, p.y);
     if (g < p.y - 0.6) { p.x = ox; p.z = oz; p.path = null; } else p.y = g;
-    p.phase += (p.speed * dt / 1.4) * Math.PI;
+    p.phase += (p.speed * dt / (p.hurry > 0 ? 1.9 : 1.4)) * Math.PI;
   }
   #poseOne(p, i, im) {
     const m = p.met, L = p.look;
     const sit = p.mode === 'sit', walk = p.mode === 'walk' && p.speed > 0.15;
-    const P = limbPose(p.phase, walk ? Math.min(1, p.speed / 1.6) : 0, sit ? 'sit' : null);
+    const P = limbPose(p.phase, walk ? Math.min(1, p.speed / 1.6) : 0, sit ? 'sit' : null, 0, p.waveT > 0 ? Math.min(1, p.waveT * 3, (p.waveMax - p.waveT) * 4) : 0, this.time);
     const bob = walk ? Math.abs(Math.cos(p.phase)) * 0.04 : Math.sin(p.sway * 1.3) * 0.006;
     const hipY = (sit ? 0.5 : m.hipY) + bob;
     const root = this._root.compose(this._v.set(p.x, p.y, p.z), this._q.setFromAxisAngle(UP, p.facing), this._s.setScalar(p.jitter));

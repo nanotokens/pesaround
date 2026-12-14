@@ -20,6 +20,7 @@ import { Ragdoll } from './physics/ragdoll.js';
 import { Spectator } from './spectator.js';
 import { createUI } from './ui.js';
 import { createSound } from './audio.js';
+import { createGamepad } from './gamepad.js';
 import { PAL } from './palette.js';
 import { readMachine } from './machine.js';
 import { loadPack } from './pack.js';
@@ -179,6 +180,12 @@ async function boot() {
   const rag = new Ragdoll(scene, spatial);
   player.rag = rag; if (crowd) crowd.rag = rag;
   player.garage = garage; player.crowd = crowd;
+  player.benches = (world.features?.prims ?? []).filter(p => p[0] === 'bench').map(p => p.slice(1, 5));
+  // Headlights: one spot light that is always in the scene (intensity 0 when off), so switching them on
+  // never recompiles a shader. On by themselves after dark; L switches them by hand.
+  const headlight = new THREE.SpotLight('#fff1d8', 0, 70, 0.42, 0.55, 1.3);
+  headlight.castShadow = false; scene.add(headlight, headlight.target);
+  let lightsHand = null;
   player.sens = settings.sens; player.invertY = settings.invertY;
   player.place(world.spawn.x, world.spawn.z, world.spawn.yaw ?? 0);
   player.beforePlace = warm;
@@ -209,6 +216,7 @@ async function boot() {
   const unlockSound = () => sound.unlock();
   addEventListener('pointerdown', unlockSound);
   addEventListener('keydown', unlockSound);
+  const pad = createGamepad(player, { onInput: unlockSound });
   let murmur = { level: 0, pan: 0 }, murmurT = 0;
   function setCreative(on) {
     const next = !!on;
@@ -263,16 +271,28 @@ async function boot() {
     else if ((e.code === 'KeyT' || e.code === 'Enter') && mode === 'spectate') drop();
     else if (e.code === 'KeyG' && mode === 'play') setCreative(!player.creative);
     else if (e.code === 'KeyT' && mode === 'play' && player.creative) lookTeleport();
+    else if (mode === 'play') controls(e.code);
   });
+  // Driving and on-foot extras: first person, horn, headlights, wave.
+  function controls(code) {
+    const v = player.vehicle, flying = player.flying || v?.fly;
+    if (code === 'KeyC' && !flying) ui.say?.(player.toggleView() === 'first' ? 'First person' : 'Third person');
+    else if (code === 'KeyH' && v) { sound.horn(v.m.kind); crowd?.honk(v.x, v.z, v.heading); }
+    else if (code === 'KeyL' && v) { lightsHand = !(headlight.intensity > 0); ui.say?.(lightsHand ? 'Headlights on' : 'Headlights off'); }
+    else if (code === 'KeyQ' && !v && !flying && player.wave()) crowd?.greet(player.pos.x, player.pos.z, player.seat ? player.facing : player.yaw + Math.PI);
+  }
+  const seatTaken = (x, z) => crowd?.occupied(x, z) ?? false;
 
   // Ride / get off with E (or the on-screen button).
   const prompt = document.getElementById('prompt'), speedo = document.getElementById('speedo');
   let nearHit = null;
   function interact() {
     if (mode !== 'play') return;
-    if (player.vehicle) { if (player.creative || Math.abs(player.vehicle.v) < 3) player.dismount(); return; }
+    if (player.vehicle) { if (player.creative || Math.abs(player.vehicle.v) < 3) { player.dismount(); lightsHand = null; } return; }
+    if (player.seat) { player.standUp(); return; }
     if (lifts.interact(player.pos, player.keys.has('ShiftLeft') || player.keys.has('ShiftRight'))) return;
-    if (nearHit) { const v = garage.take(nearHit); player.mount(v); nearHit = null; }
+    if (nearHit) { const v = garage.take(nearHit); player.mount(v); nearHit = null; return; }
+    player.sit(player.benchNear(seatTaken));
   }
   addEventListener('keydown', e => { if ((e.code === 'KeyE' || e.code === 'KeyF') && !e.repeat) interact(); });
   const rideBtn = document.createElement('button'); rideBtn.className = 'ride-btn'; rideBtn.textContent = 'Ride';
@@ -287,13 +307,15 @@ async function boot() {
       return;
     }
     speedo.classList.remove('on');
+    if (player.seat && mode === 'play') { prompt.innerHTML = '<kbd>E</kbd>Stand up'; prompt.classList.add('on'); rideBtn.textContent = 'Stand'; rideBtn.classList.add('on'); nearHit = null; return; }
     const lift = mode === 'play' && !player.vehicle ? lifts.label(player.pos) : '';
     if (lift) { prompt.innerHTML = `<kbd>E</kbd>${lift}`; prompt.classList.add('on'); rideBtn.textContent = 'Lift'; rideBtn.classList.add('on'); nearHit = null; return; }
     nearHit = mode === 'play' ? garage.nearest(player.pos.x, player.pos.z) : null;
     const m = nearHit ? MODELS[nearHit.live ? nearHit.live.key : nearHit.parked.key] : null;
-    prompt.innerHTML = m ? `<kbd>E</kbd>${m.kind === 'car' ? 'Drive' : 'Ride'} the ${m.name}` : '';
-    prompt.classList.toggle('on', !!m);
-    rideBtn.textContent = 'Ride'; rideBtn.classList.toggle('on', !!m);
+    const bench = !m && mode === 'play' && !player.flying && player.benchNear(seatTaken);
+    prompt.innerHTML = m ? `<kbd>E</kbd>${m.kind === 'car' ? 'Drive' : 'Ride'} the ${m.name}` : bench ? '<kbd>E</kbd>Sit on the bench' : '';
+    prompt.classList.toggle('on', !!(m || bench));
+    rideBtn.textContent = bench ? 'Sit' : 'Ride'; rideBtn.classList.toggle('on', !!(m || bench));
   }
 
   // Title flyby: orbit each landmark in turn.
@@ -310,7 +332,7 @@ async function boot() {
 
   // ---------- debug / automation handles ----------
   const api = window.pes = {
-    ready: false, world, scene, camera, renderer, player, garage, crowd, spatial, lifts,
+    ready: false, world, scene, camera, renderer, player, garage, crowd, spatial, lifts, headlight,
     tp(x, z, yaw) { if (player.vehicle) player.dismount(); player.place(x, z, yaw ?? player.yaw); },
     cam(yaw, pitch, dist) { player.yaw = yaw; player.lastLook = player.time + 1e6; if (pitch != null) player.pitch = pitch; if (dist != null) { player.dist = dist; player.distNow = dist; } },
     time(h) { hour = h; settings.clock = 'fixed'; },
@@ -347,6 +369,7 @@ async function boot() {
   }
   function frame(dt, forced = false) {
     pull();
+    pad.poll(dt);
     if (settings.clock === 'real') hour = localHour();
     ENV.uTime.value += dt;
     if (mode === 'title') flyby(dt);
@@ -387,6 +410,18 @@ async function boot() {
     const st = sky.update(hour, focus);
     facade.userData.uniforms.uNight.value = st.night; facadeIn.userData.uniforms.uNight.value = st.night;
     props.userData.setNight(st.night);
+    {
+      const v = mode === 'title' ? null : player.vehicle, on = !!v && (lightsHand ?? st.night > 0.35);
+      const want = on ? (v.m.kind === 'car' ? (v.m.bus ? 70 : 55) : 30) : 0;
+      headlight.intensity += (want - headlight.intensity) * Math.min(1, dt * 12);
+      if (headlight.intensity < 0.05 && !on) headlight.intensity = 0;
+      if (v) {
+        const fx = Math.sin(v.heading), fz = Math.cos(v.heading), front = (v.m.len ?? 4) * 0.5;
+        headlight.position.set(v.x + fx * front, v.y + (v.m.bus ? 1.0 : 0.75), v.z + fz * front);
+        headlight.target.position.set(v.x + fx * (front + 22), v.y - 0.6, v.z + fz * (front + 22));
+        headlight.target.updateMatrixWorld();
+      }
+    }
     trees.userData.updateLOD(camera.position);
     interiors.userData.update(dt, camera.position);
     if (mode !== 'title') lifts.update(dt, mode === 'play' ? player : null);
