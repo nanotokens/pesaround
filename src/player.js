@@ -23,6 +23,8 @@ export class Player {
     this.facing = 0; this.phase = 0; this.gait = 0; this.time = 0;
     this.yaw = 0; this.pitch = 0.24; this.dist = 6.5; this.distNow = 6.5;
     this.keys = new Set(); this.stick = { x: 0, y: 0 }; this.enabled = false; this.sens = 1; this.invertY = false;
+    this.pad = { x: 0, y: 0 }; this.trig = { gas: 0, brake: 0 }; // gamepad left stick and triggers (gamepad.js)
+    this.view = 'third'; this.waveT = 0; this.seat = null; this.benches = [];
     this.camTarget = new THREE.Vector3(); this.camPos = new THREE.Vector3();
     this.lastLook = -10; this.vehicle = null; this.wreck = null; this.garage = null; this.crowd = null; this.rag = null;
     this.creative = false; this.flying = false; this.lift = 0; this.hit = 0; this.land = 0; this._flyTap = -1e9;
@@ -51,7 +53,7 @@ export class Player {
     addEventListener('blur', () => this.keys.clear());
     const look = (dx, dy, touch) => {
       const k = (touch ? 0.006 : 0.0045) * this.sens;
-      this.yaw -= dx * k; this.pitch = THREE.MathUtils.clamp(this.pitch + dy * k * (this.invertY ? -1 : 1), -0.5, 1.25);
+      this.yaw -= dx * k; this.pitch = THREE.MathUtils.clamp(this.pitch + dy * k * (this.invertY ? -1 : 1), this.#pitchMin(), 1.25);
       this.lastLook = this.time;
     };
     let drag = null;
@@ -120,12 +122,58 @@ export class Player {
     this.camTarget.set(x, ny + 1.55, z);
     this.#placeCamera(1);
   }
+  #pitchMin() { return this.view === 'first' ? -1.25 : -0.5; }
+  /** Right stick: radians per second at full tilt. */
+  padLook(x, y, dt) {
+    this.yaw -= x * dt * 2.8 * this.sens;
+    this.pitch = THREE.MathUtils.clamp(this.pitch + y * dt * 1.9 * this.sens * (this.invertY ? -1 : 1), this.#pitchMin(), 1.25);
+    this.lastLook = this.time;
+  }
+  /** C / R3: first person (eye height on foot, driver's seat or bars when riding) or third person. */
+  toggleView() {
+    this.view = this.view === 'first' ? 'third' : 'first';
+    if (this.view === 'third') this.pitch = Math.max(this.pitch, -0.5);
+    else if (!this.vehicle) { this.yaw = this.facing + Math.PI; this.pitch = 0.05; }
+    return this.view;
+  }
+  /** Q on foot: wave. Returns false if busy (riding, flying, falling). */
+  wave() {
+    if (this.vehicle || this.flying || this.rag?.active || !this.grounded) return false;
+    this.waveT = 1.6; return true;
+  }
+  /** The free seat nearest the player on a bench within reach, or null. */
+  benchNear(occupied) {
+    if (this.vehicle || this.flying || this.seat) return null;
+    let best = null, bd = 1.7 * 1.7;
+    for (const [x, y, z, rot] of this.benches) {
+      if (Math.abs(x - this.pos.x) > 3 || Math.abs(z - this.pos.z) > 3 || Math.abs(y - this.pos.y) > 1.2) continue;
+      const c = Math.cos(rot), sn = Math.sin(rot);
+      for (const u of [-0.5, 0, 0.5]) {
+        const sx = x + u * c + 0.04 * sn, sz = z - u * sn + 0.04 * c;
+        const d = (sx - this.pos.x) ** 2 + (sz - this.pos.z) ** 2;
+        if (d < bd && !occupied?.(sx, sz)) { bd = d; best = { x: sx, y, z: sz, yaw: rot }; }
+      }
+    }
+    return best;
+  }
+  sit(seat) {
+    if (!seat) return false;
+    this.seat = seat; this.vel.set(0, 0, 0); this.facing = seat.yaw;
+    this.pos.set(seat.x, seat.y, seat.z); this.visY = seat.y; this.grounded = true;
+    return true;
+  }
+  standUp() {
+    const s = this.seat; if (!s) return;
+    this.seat = null;
+    this.place(s.x + Math.sin(s.yaw) * 0.55, s.z + Math.cos(s.yaw) * 0.55, this.yaw, s.y + 1);
+    this.facing = s.yaw;
+  }
   #input() {
     const k = this.keys; let ix = 0, iz = 0;
     if (this.enabled) {
       if (k.has('KeyW') || k.has('ArrowUp')) iz -= 1; if (k.has('KeyS') || k.has('ArrowDown')) iz += 1;
       if (k.has('KeyA') || k.has('ArrowLeft')) ix -= 1; if (k.has('KeyD') || k.has('ArrowRight')) ix += 1;
-      ix += this.stick.x; iz += this.stick.y;
+      ix += this.stick.x + this.pad.x; iz += this.stick.y + this.pad.y;
     }
     return [ix, iz];
   }
@@ -180,7 +228,9 @@ export class Player {
       this.#placeCamera(dt);
       return;
     }
+    this.waveT = Math.max(0, this.waveT - dt);
     if (this.vehicle) return this.#drive(dt);
+    if (this.seat) return this.#sitting(dt);
     if (this.creative && this.flying) return this.#fly(dt);
     const B = BODY, k = this.keys, S = this.spatial;
     if (this.creative) this.stun = 0;
@@ -265,13 +315,23 @@ export class Player {
     this.gait += (THREE.MathUtils.clamp(hs / B.run, 0, 1) - this.gait) * Math.min(1, 10 * dt);
     const r = this.student.root;
     r.position.set(this.pos.x, this.visY, this.pos.z); r.rotation.set(0, this.facing, 0);
-    this.student.pose(this.phase, hs > 0.15 ? this.gait : 0, !this.grounded, this.time, null, this.crouch);
+    this.student.pose(this.phase, hs > 0.15 ? this.gait : 0, !this.grounded, this.time, null, this.crouch, this.#waveAmt());
     this.#placeCamera(dt);
+  }
+  #waveAmt() { return this.waveT > 0 ? Math.min(1, this.waveT * 3, (1.6 - this.waveT) * 5) : 0; }
+  #sitting(dt) {
+    const [ix, iz] = this.#input();
+    if (Math.hypot(ix, iz) > 0.3 || this.keys.has('Space')) { this.standUp(); return; }
+    const s = this.seat, r = this.student.root;
+    this.pos.set(s.x, s.y, s.z); this.visY = s.y; this.facing = s.yaw;
+    r.position.set(s.x, s.y, s.z); r.rotation.set(0, s.yaw, 0);
+    this.student.pose(0, 0, false, this.time, 'sit', 0, this.#waveAmt());
+    this.#placeCamera(dt, 1.15);
   }
   #follow(yawWant, rate) {
     let d = yawWant - this.yaw; d = Math.atan2(Math.sin(d), Math.cos(d));
     this.yaw += d * Math.min(1, rate);
-    this.pitch += (0.22 - this.pitch) * Math.min(1, rate * 0.5);
+    this.pitch += ((this.view === 'first' ? 0.04 : 0.22) - this.pitch) * Math.min(1, rate * 0.5);
   }
   /** Creative flight. No gravity and no collision: Space climbs, C / Ctrl descends, Shift is fast. */
   #fly(dt) {
@@ -325,7 +385,8 @@ export class Player {
       this.garage.fly(v, dt, this.enabled ? -iz : 0, this.enabled ? ix : 0, up, boost);
     } else {
       const brake = this.enabled && k.has('Space');
-      this.garage.drive(v, dt, this.enabled ? -iz : 0, this.enabled ? ix : 0, brake, boost);
+      const throttle = THREE.MathUtils.clamp(-iz + this.trig.gas - this.trig.brake, -1, 1);
+      this.garage.drive(v, dt, this.enabled ? throttle : 0, this.enabled ? THREE.MathUtils.clamp(ix, -1, 1) : 0, brake, boost);
     }
     if (v.crash && v.two && !this.creative) { this.#bail(); return; }
     this.pos.set(v.x, v.y, v.z); this.visY = v.y; this.facing = v.heading;
@@ -343,6 +404,9 @@ export class Player {
     this.#placeCamera(dt, m.kind === 'car' ? (m.bus ? 2.6 : 1.3) : 1.35);
   }
   #placeCamera(dt, lift = 1.55) {
+    const fp = this.view === 'first' && !(this.rag?.active && this.rag.owner === 'player');
+    this.student.root.visible = !fp && !(this.vehicle && this.vehicle.m.kind === 'car');
+    if (fp) return this.#placeEye(dt);
     const tgt = new THREE.Vector3(this.pos.x, this.visY + lift - this.crouch * 0.25, this.pos.z);
     this.camTarget.lerp(tgt, Math.min(1, dt * (this.vehicle ? 20 : 14)));
     const fast = this.vehicle ? Math.abs(this.vehicle.v) > 8 : Math.hypot(this.vel.x, this.vel.z) > 4;
@@ -362,6 +426,31 @@ export class Player {
     this.camera.lookAt(this.camTarget.clone().add(side));
     const fovWant = (innerHeight > innerWidth ? 72 : 55) + (fast ? 6 : 0);
     if (Math.abs(this.camera.fov - fovWant) > 0.05) { this.camera.fov += (fovWant - this.camera.fov) * Math.min(1, dt * 4); this.camera.updateProjectionMatrix(); }
+  }
+  /** First person: the camera is the student's eyes, or the driver's seat; it looks the way the mouse points. */
+  #placeEye(dt) {
+    const v = this.vehicle, cam = this.camera;
+    const look = new THREE.Vector3(-Math.sin(this.yaw) * Math.cos(this.pitch), -Math.sin(this.pitch), -Math.cos(this.yaw) * Math.cos(this.pitch));
+    if (v) {
+      // The bus: the driver's seat behind the big windscreen. Cars: a hood camera just ahead of the windscreen,
+      // with the bonnet in view (the cars have no modelled cabin yet). Two wheels: the rider's eyes over the bars.
+      const h = v.heading, c = Math.cos(h), sn = Math.sin(h), m = v.m, [sx, sy, sz] = m.seat ?? [0, 0.6, 0];
+      let lx = sx, up = sy + 0.82, lz = sz + 0.12;
+      if (m.bus) { up = sy + 0.7; lz = sz; }
+      else if (m.kind === 'car') { lx = 0; up = (m.hcg ?? 0.55) + 0.62; lz = m.len / 2 - 0.55; }
+      this.camPos.set(v.x + lx * c + lz * sn, v.y + up, v.z - lx * sn + lz * c);
+    } else {
+      const bob = Math.hypot(this.vel.x, this.vel.z) > 0.3 && this.grounded ? Math.abs(Math.sin(this.phase)) * 0.035 * (0.6 + this.gait) : 0;
+      const eye = this.seat ? 1.15 : 1.62 - this.crouch * 0.45;
+      this.camPos.set(this.pos.x, this.visY + eye + bob, this.pos.z).addScaledVector(look.clone().setY(0).normalize(), 0.12);
+    }
+    this.camTarget.copy(this.camPos);
+    if (this.shake > 0) { const s = this.shake * 0.06; this.camPos.x += (Math.random() - 0.5) * s; this.camPos.y += (Math.random() - 0.5) * s; }
+    cam.position.copy(this.camPos);
+    cam.lookAt(this.camPos.clone().add(look));
+    const fast = v ? Math.abs(v.v) > 8 : Math.hypot(this.vel.x, this.vel.z) > 4;
+    const fovWant = (innerHeight > innerWidth ? 80 : 70) + (fast ? 5 : 0);
+    if (Math.abs(cam.fov - fovWant) > 0.05) { cam.fov += (fovWant - cam.fov) * Math.min(1, dt * 4); cam.updateProjectionMatrix(); }
   }
   /** A fallen bike keeps sliding, then stands back up and becomes solid again. */
   #coast(dt) {

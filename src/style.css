@@ -148,3 +148,6 @@ html.handheld #gate { display: flex; }
   .clock { right: 12px; top: 126px; width: 108px; }
   .title-place { display: none; }
 }
+
+.toast { position: absolute; left: 50%; top: 22%; transform: translateX(-50%); padding: 7px 14px; border-radius: 999px; background: var(--panel); box-shadow: 0 0 0 1px var(--line); font-size: 13px; font-weight: 600; opacity: 0; transition: opacity 0.25s; pointer-events: none; }
+.toast.on { opacity: 1; }

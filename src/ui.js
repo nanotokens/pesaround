@@ -238,7 +238,14 @@ export function createUI({ world, player, spectator, settings, store, applyQuali
     n.style.transform = `translate(calc(-50% + ${-Math.sin(-V.yaw) * r}px), ${r - Math.cos(-V.yaw) * r}px)`;
   }
 
+  // A short note in the middle of the screen ("First person", "Headlights on") that fades by itself.
+  let toast = null, toastT = 0;
   const ui = {
+    say(text) {
+      if (!toast) { toast = document.createElement('div'); toast.className = 'toast'; document.getElementById('hud')?.append(toast); }
+      toast.textContent = text; toast.classList.add('on');
+      clearTimeout(toastT); toastT = setTimeout(() => toast.classList.remove('on'), 1400);
+    },
     startPlay: null,
     ready() { const l = $('loader'); l.classList.add('done'); setTimeout(() => l.remove(), 900); },
     /** Keep the UI's idea of the mode in step with the game (spectator on/off, play). */
@@ -297,7 +304,7 @@ export function createUI({ world, player, spectator, settings, store, applyQuali
     if (m === 'spectate') return `WASD fly &middot; Space up &middot; C down &middot; Shift fast &middot; wheel speed &middot; ${look} &middot; T drop student here &middot; V back`;
     if (player.creative && player.flying) return `FLYING &middot; WASD move &middot; Space up &middot; C down &middot; Shift fast &middot; double-tap Space to land &middot; T teleport &middot; M map &middot; G creative off`;
     if (player.creative) return `CREATIVE &middot; walk through anything &middot; double-tap Space to fly &middot; T teleport &middot; M map anywhere &middot; E ride &middot; G off &middot; ${look}`;
-    return `WASD move &middot; Shift run &middot; Space jump &middot; E ride / get off &middot; V spectate &middot; ${look} &middot; M map &middot; Esc menu`;
+    return `WASD move &middot; Shift run &middot; Space jump &middot; E ride, sit, get off &middot; Q wave &middot; C first person &middot; H horn &middot; L lights &middot; V spectate &middot; ${look} &middot; M map &middot; Esc menu &middot; gamepads work too`;
   }
   ui.startPlay = () => { setMode('play'); };
   return ui;

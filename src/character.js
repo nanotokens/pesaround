@@ -61,7 +61,7 @@ export function metricsOf(look) {
  * Gait in joint angles (radians, X). Foot angle cancels the chain so the sole stays level on the ground
  * while the leg is planted, and relaxes while it swings through.
  */
-export function limbPose(phase, gait, kind, crouch = 0) {
+export function limbPose(phase, gait, kind, crouch = 0, wave = 0, t = 0) {
   const sw = Math.sin(phase);
   const amp = 0.22 + 0.5 * (gait || 0);
   const moving = (gait || 0) > 0.02 && !kind;
@@ -113,6 +113,9 @@ export function limbPose(phase, gait, kind, crouch = 0) {
     kneeL += crouch * 0.95; kneeR += crouch * 0.95;
     torsoX += crouch * 0.4;
     armL -= crouch * 0.35; armR -= crouch * 0.35;
+  }
+  if (wave > 0.01) { // right hand up, forearm swinging side to side in a hello
+    armR += (-2.7 - armR) * wave; elbowR += (0.32 + 0.38 * Math.sin(t * 11) - elbowR) * wave; torsoX -= 0.04 * wave;
   }
   const plant = (swing) => kind ? 1 : 1 - Math.max(0, swing) * 0.8;
   const footL = -(thighL + kneeL) * plant(sw);
@@ -299,9 +302,9 @@ export function makeStudent(look) {
     api.look = L;
   }
 
-  function pose(phase, gait, air, t, ride, crouch = 0) {
+  function pose(phase, gait, air, t, ride, crouch = 0, wave = 0) {
     const kind = air ? 'air' : ride || null;
-    const P = limbPose(phase, gait, kind, crouch);
+    const P = limbPose(phase, gait, kind, crouch, kind && kind !== 'sit' ? 0 : wave, t);
     const helmetOn = kind === 'bike' || kind === 'sport' || kind === 'scooter' || kind === 'classic';
     helmet.visible = helmetOn;
     if (helmetOn) { hairS.visible = hairL.visible = bun.visible = false; }

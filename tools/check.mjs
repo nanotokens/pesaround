@@ -134,6 +134,22 @@ await hold(['KeyW'], 3);
 const cv = await page.evaluate(() => { const v = window.pes.player.vehicle; return { kmh: Math.round(v.v * 3.6), inside: window.pes.spatial.solidAt(v.x, v.z, v.y + 0.5) }; });
 check(cv.kmh > 15 && cv.inside < 0, `the car moves and stays out of buildings (${cv.kmh} km/h)`);
 
+// Driving controls: headlights come on after dark and L switches them, H sounds the horn, C puts the camera on
+// the bonnet and back.
+const ctl = await page.evaluate(() => {
+  const pes = window.pes, key = c => { window.dispatchEvent(new KeyboardEvent('keydown', { code: c })); window.dispatchEvent(new KeyboardEvent('keyup', { code: c })); };
+  pes.time(21); pes.frames(12);
+  const lamp = pes.headlight.intensity;
+  key('KeyL'); pes.frames(12); const off = pes.headlight.intensity; key('KeyL');
+  key('KeyH');
+  key('KeyC'); pes.sim(0.05); pes.frames(1);
+  const v = pes.player.vehicle, cam = pes.camera.position, up = cam.y - v.y;
+  const seat = Math.hypot(cam.x - v.x, cam.z - v.z) < v.m.len / 2 && up > 0.9 && up < 1.6;
+  key('KeyC'); pes.sim(0.05); pes.time(12);
+  return { lamp: +lamp.toFixed(1), off: +off.toFixed(1), seat, view: pes.player.view };
+});
+check(ctl.lamp > 20 && ctl.off < ctl.lamp * 0.2 && ctl.seat && ctl.view === 'third', `headlights, horn and the first-person car view (lights ${ctl.lamp} then ${ctl.off}, view ${ctl.seat})`);
+
 // Crowd. Distant students stay frozen, so only the ones near the camera are expected to walk.
 const crowd = await page.evaluate(() => {
   const pes = window.pes; pes.player.dismount();
@@ -144,6 +160,38 @@ const crowd = await page.evaluate(() => {
   return { n: c.list.length, moved: near.filter((n, i) => Math.hypot(n.x - a[i][0], n.z - a[i][1]) > 2).length, walkers: near.length };
 });
 check(crowd.n > 100 && crowd.walkers > 8 && crowd.moved > crowd.walkers * 0.8, `nearby students walk (${crowd.moved}/${crowd.walkers}, ${crowd.n} total)`);
+
+// On foot: a gamepad stick walks, Q waves and the students around wave back, C gives eye-level first person,
+// E sits on a free bench seat and walking off stands up again.
+const foot = await page.evaluate(() => {
+  const pes = window.pes, P = pes.player, key = c => { window.dispatchEvent(new KeyboardEvent('keydown', { code: c })); window.dispatchEvent(new KeyboardEvent('keyup', { code: c })); };
+  const out = {};
+  const gp = { index: 0, id: 'test pad', mapping: 'standard', connected: true, axes: [0, -1, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) };
+  Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => [gp] });
+  const ev = new Event('gamepadconnected'); ev.gamepad = gp; window.dispatchEvent(ev);
+  pes.tp(-20, 140, 0); pes.sim(0.2);
+  const a = P.pos.clone(); pes.frames(1); pes.sim(1.2);
+  out.pad = +Math.hypot(P.pos.x - a.x, P.pos.z - a.z).toFixed(1);
+  gp.axes[1] = 0; pes.frames(1); pes.sim(0.3);
+  const s = pes.world.spawn; pes.tp(s.x, s.z, s.yaw ?? 0); pes.sim(0.2);
+  key('KeyQ'); pes.sim(0.2); out.wave = P.waveT > 0;
+  out.back = pes.crowd.list.filter(n => n.waveT > 0).length;
+  key('KeyC'); pes.frames(1);
+  out.eye = +(pes.camera.position.y - P.pos.y).toFixed(2); out.hidden = !P.student.root.visible;
+  key('KeyC'); pes.frames(1); out.third = P.student.root.visible;
+  for (const [x, y, z, rot] of P.benches) {
+    pes.tp(x + Math.sin(rot) * 0.9, z + Math.cos(rot) * 0.9, rot); pes.sim(0.1);
+    if (Math.abs(P.pos.y - y) > 0.5 || !P.benchNear((bx, bz) => pes.crowd.occupied(bx, bz))) continue;
+    key('KeyE'); pes.sim(0.3); out.sat = !!P.seat;
+    P.keys.add('KeyS'); pes.sim(0.4); P.keys.delete('KeyS'); out.stood = !P.seat;
+    break;
+  }
+  return out;
+});
+check(foot.pad > 2, `a gamepad stick walks the student (${foot.pad} m)`);
+check(foot.wave && foot.back > 0, `Q waves and nearby students wave back (${foot.back})`);
+check(foot.eye > 1.4 && foot.eye < 1.8 && foot.hidden && foot.third, `C switches to eye-level first person and back (eye ${foot.eye} m)`);
+check(foot.sat && foot.stood, `E sits on a bench and walking stands up (sat ${foot.sat}, stood ${foot.stood})`);
 
 await page.keyboard.press('Escape');
 await page.evaluate(() => window.pes.frames(1, true));
