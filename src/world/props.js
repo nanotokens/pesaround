@@ -3,6 +3,7 @@ import { waterMaterial } from './water.js';
 import { Batch } from './buildings.js';
 import { boxPts, circlePts } from '../physics/collide.js';
 import { basketballLines } from './ground.js';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
 let PHYS = null; // collision collector for the current build
 
@@ -59,14 +60,19 @@ export function buildProps(world, material, heightAt, phys) {
   PHYS = phys ?? null;
   const F = world.features; const g = new THREE.Group(); g.name = 'props';
   if (!F) return g;
-  const batch = new Batch();
+  const batch = new Batch(), benchBatch = new Batch(), benches = [];
   for (const p of F.prims) {
     if (p[0] === 'b') box(batch, p[1], p[2], p[3], p[4], p[5], p[6], p[8], p[7]);
     else if (p[0] === 'p') prism(batch, p[1], p[2], p[3], p[4]);
     else if (p[0] === 'c') cyl(batch, p[1], p[2], p[3], p[4], p[5], p[6], p[7]);
-    else if (p[0] === 'bench') bench(batch, p[1], p[2], p[3], p[4]);
+    else if (p[0] === 'bench') { bench(benchBatch, p[1], p[2], p[3], p[4]); benches.push(p.slice(1, 5)); }
   }
   const mesh = new THREE.Mesh(batch.geometry(), material); mesh.castShadow = mesh.receiveShadow = true; g.add(mesh);
+  // Simple benches stand in until the Blender bench (public/models/bench.glb) has loaded.
+  const benchStandIn = new THREE.Mesh(benchBatch.geometry(), material); benchStandIn.castShadow = benchStandIn.receiveShadow = true; g.add(benchStandIn);
+  // A green/blue twin waste bin beside every third bench (dry and wet waste, as on campus).
+  const bins = benches.filter((_, i) => i % 3 === 1).map(([x, y, z, rot]) => [x + Math.cos(rot) * 1.4, y, z - Math.sin(rot) * 1.4, rot]);
+  for (const [x, y, z, rot] of bins) phys?.push([boxPts(x, z, 1.1, 0.5, rot), y, y + 0.95]);
 
   // Painted courts: a sharp decal draped on the terrain (the ground texture is far too coarse for 8 cm lines).
   for (const a of world.areas ?? []) if (a.kind === 'bball' && a.court) g.add(courtDecal(a.court, heightAt));
@@ -105,9 +111,40 @@ export function buildProps(world, material, heightAt, phys) {
     glowMat.opacity = Math.max(0, (n - 0.3) / 0.7) * 0.55;
   };
 
+  // Blender models (tools/blender/props.py): the lamp swaps its geometry in place under the same instances, the
+  // bench replaces its stand-in, and the bins appear. If a model fails to load the simple versions stay.
+  const at = list => list.map(([x, y, z, rot]) => { e.set(0, rot, 0); q.setFromEuler(e); return new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), q, one); });
+  loadModel('lamp').then(s => {
+    const pick = n => s.getObjectByName(n)?.geometry;
+    const pg = pick('pole'), hg = pick('head'); if (!pg || !hg) return;
+    poles.geometry.dispose(); poles.geometry = pg; heads.geometry.dispose(); heads.geometry = hg;
+    poles.material.color.copy(s.getObjectByName('pole').material.color);
+    for (const im of [poles, heads]) im.computeBoundingSphere();
+  }).catch(() => {});
+  loadModel('bench').then(s => { g.add(instanced(s, at(benches))); g.remove(benchStandIn); benchStandIn.geometry.dispose(); }).catch(() => {});
+  if (bins.length) loadModel('bins').then(s => g.add(instanced(s, at(bins)))).catch(() => {});
+
   // Signboards.
   for (const s of [...(F.signs ?? []), ...(world.interior?.signs ?? [])]) g.add(signboard(s, phys));
   PHYS = null;
+  return g;
+}
+const MODELS = {};
+function loadModel(name) {
+  MODELS[name] ??= new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}models/${name}.glb`).then(gl => { gl.scene.updateMatrixWorld(true); return gl.scene; });
+  return MODELS[name];
+}
+/** One InstancedMesh per mesh in a loaded model, placed at each matrix; Lambert to match the rest of the campus. */
+function instanced(scene, mats) {
+  const g = new THREE.Group();
+  scene.traverse(o => {
+    if (!o.isMesh || !mats.length) return;
+    const geo = o.geometry.clone().applyMatrix4(o.matrixWorld);
+    const src = o.material, m = new THREE.MeshLambertMaterial({ color: src.color });
+    const im = new THREE.InstancedMesh(geo, m, mats.length);
+    mats.forEach((M, i) => im.setMatrixAt(i, M));
+    im.computeBoundingSphere(); im.castShadow = im.receiveShadow = true; g.add(im);
+  });
   return g;
 }
 function mergeTwo(a, b) {

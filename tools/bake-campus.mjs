@@ -295,7 +295,17 @@ export function makeInteriors(specs, buildings, pads) {
       edge(nIn, nOut, d.w);
       d.nIn = nIn; d.nOut = nOut; I.doorsOut.push(nOut);
     }
-    if ((spec.storeys ?? 1) > 1) { buildStack(I, spec, b, ring, floorY, node, edge); continue; }
+    if ((spec.storeys ?? 1) > 1) {
+      // Rooms are laid out on the footprint's main rectangle, which overhangs a fanned or angled outline (Pixel
+      // Park, the hostel hub): drop fittings that would hang outside the walls.
+      const n0 = { furn: I.furn.length, lights: I.lights.length, fans: I.fans.length }, keep = insetRing(ring, 0.3);
+      buildStack(I, spec, b, ring, floorY, node, edge);
+      for (const k of ['furn', 'lights', 'fans']) {
+        const xi = k === 'furn' ? 1 : 0, kept = I[k].slice(n0[k]).filter(it => inside([it[xi], it[xi + 1]], keep));
+        I[k].length = n0[k]; I[k].push(...kept);
+      }
+      continue;
+    }
     // Floor + ceiling.
     const inner = insetRing(ring, 0.28);
     I.floors.push({ pts: inner, y: floorY, ceil: ceilY, kind: spec.use === 'auditorium' ? 'carpet' : 'tile' });
