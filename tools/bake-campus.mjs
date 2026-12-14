@@ -436,6 +436,8 @@ function furnishRoom(I, f, use, u0, v0, u1, v1, floorY, ceilY, side, doorU) {
   if (use === 'class' || use === 'seminar') {
     put(I, f, 'board', bu + dir * 0.1, cv, face + Math.PI, floorY);
     put(I, f, 'tdesk', bu + dir * 1.4, cv + D * 0.22, face + Math.PI, floorY);
+    const tvV = Math.min(2.75, D / 2 - 0.85);
+    if (tvV > 2.55) put(I, f, 'tv', bu + dir * 0.1, cv - tvV, face + Math.PI, floorY);
     const cols = D > 8 ? [-1.65, -3.35, 1.65, 3.35] : [-1.7, 1.7];
     for (let row = 0, u = bu + dir * 2.9; dir > 0 ? u < u1 - 0.7 : u > u0 + 0.7; u += dir * (use === 'seminar' ? 1.0 : 1.15), row++)
       for (const dv of cols) {
