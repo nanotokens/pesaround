@@ -36,6 +36,18 @@ export function paintGround(world, size, opts = {}) {
   for (const a of world.areas) {
     const c = (map ? PAL.mapArea : PAL.area)[a.kind]; if (!c) continue;
     poly(a.pts); g.fillStyle = c; g.fill();
+    if (!map && (a.kind === 'wetland' || a.kind === 'bare' || a.kind === 'spoil')) {
+      // Reed beds and hyacinth mats (wetland), or dumped earth with weeds (bare): dense blotches of varied tone.
+      g.save(); poly(a.pts); g.clip();
+      const [x0, z0] = P([Math.min(...a.pts.map(p => p[0])), Math.min(...a.pts.map(p => p[1]))]);
+      const [x1, z1] = P([Math.max(...a.pts.map(p => p[0])), Math.max(...a.pts.map(p => p[1]))]);
+      const tones = a.kind === 'wetland'
+        ? ['rgba(30,62,24,0.35)', 'rgba(96,140,58,0.30)', 'rgba(62,98,40,0.35)', 'rgba(120,150,80,0.25)', 'rgba(70,60,70,0.18)']
+        : ['rgba(200,180,150,0.35)', 'rgba(150,120,90,0.30)', 'rgba(110,120,70,0.30)', 'rgba(220,210,190,0.30)'];
+      const n = Math.min(6000, ((x1 - x0) * (z1 - z0)) / (sx * sx * 8));
+      for (let i = 0; i < n; i++) { const x = x0 + rnd() * (x1 - x0), y = z0 + rnd() * (z1 - z0), r = (0.8 + rnd() * 3) * sx; g.fillStyle = tones[(rnd() * tones.length) | 0]; g.beginPath(); g.ellipse(x, y, r, r * (0.5 + rnd() * 0.5), rnd() * 3, 0, 7); g.fill(); }
+      g.restore();
+    }
     if (!map && (a.kind === 'field' || a.kind === 'grass')) {
       // Mowing stripes / tonal variation clipped to the area.
       g.save(); poly(a.pts); g.clip();
@@ -146,12 +158,20 @@ function badmintonLines(g, pts, P, sx) {
 function cricketPitch(g, pts, P, sx) {
   const cx = pts.reduce((s, p) => s + p[0], 0) / pts.length, cz = pts.reduce((s, p) => s + p[1], 0) / pts.length;
   const [px, pz] = P([cx, cz]);
-  g.save(); g.translate(px, pz); g.rotate((18 * Math.PI) / 180);
-  for (const dx of [-3.2, 3.2]) {
-    g.fillStyle = '#c9b27d'; g.fillRect((dx - 1.5) * sx, -10.5 * sx, 3 * sx, 21 * sx);
-    g.fillStyle = 'rgba(255,255,255,0.8)';
-    for (const y of [-9, 9]) g.fillRect((dx - 1.5) * sx, y * sx, 3 * sx, 0.12 * sx);
-  }
+  // Traced from Google satellite (z19, Dec 2026): a worn, paler square about 26 x 35 m around one wide clay
+  // block of strips (16 x 32 m, near north-south), and a bare patch of red earth east of it at mid-on.
+  g.save(); g.translate(px, pz - 3 * sx); g.rotate((-5 * Math.PI) / 180);
+  g.fillStyle = 'rgba(196,190,128,0.45)'; g.fillRect(-13 * sx, -17.5 * sx, 26 * sx, 35 * sx);
+  g.fillStyle = '#b98a62'; g.fillRect(-8 * sx, -16 * sx, 16 * sx, 32 * sx);
+  for (let i = 0; i < 6; i++) { g.fillStyle = i % 2 ? 'rgba(150,104,72,0.55)' : 'rgba(214,170,128,0.45)'; g.fillRect((-7 + i * 2.4) * sx, -15 * sx, 2.2 * sx, 30 * sx); }
+  g.fillStyle = 'rgba(255,255,255,0.85)';
+  for (const y of [-10.06, 10.06]) g.fillRect(-1.5 * sx, y * sx, 3 * sx, 0.12 * sx);
+  g.restore();
+  g.save(); g.translate(px + 21 * sx, pz - 15 * sx);
+  const grd = g.createRadialGradient(0, 0, 0, 0, 0, 9 * sx); grd.addColorStop(0, 'rgba(168,98,66,0.9)'); grd.addColorStop(0.7, 'rgba(168,98,66,0.55)'); grd.addColorStop(1, 'rgba(168,98,66,0)');
+  g.fillStyle = grd; g.scale(1, 0.6); g.beginPath(); g.arc(0, 0, 9 * sx, 0, 7); g.fill();
+  g.restore();
+  g.save(); g.translate(px, pz);
   // Boundary rope and the 30-yard circle.
   g.strokeStyle = 'rgba(255,255,255,0.75)'; g.lineWidth = 0.25 * sx; g.beginPath(); g.ellipse(0, 0, 60 * sx, 60 * sx, 0, 0, 7); g.stroke();
   // 30-yard circle, faint.

@@ -91,8 +91,8 @@ export function waterMaterial(noiseTex, o) {
 /** Flat water surfaces over the OSM water areas. Each sits just above the lowest terrain along its shore. */
 export function buildWater(world, heightAt, noiseTex) {
   const g = new THREE.Group(); g.name = 'water';
-  // Beratana Agrahara lake is a wetland under green algae: a dull green surface that only reflects at low angles.
-  const mat = waterMaterial(noiseTex, { deep: '#2a4526', shallow: '#5d8a3c', rough: 0.7, amp: 0.45, refl: 0.4 });
+  // Open ponds in the reed-choked wetlands: dark, murky water that only reflects at low angles.
+  const mat = waterMaterial(noiseTex, { deep: '#1c2622', shallow: '#3a4a3a', rough: 0.6, amp: 0.4, refl: 0.5 });
   for (const a of world.areas ?? []) {
     if (a.kind !== 'water' || a.pts.length < 3) continue;
     // Water level: high along the shore, so the coarse terrain under the lake never pokes through the surface.

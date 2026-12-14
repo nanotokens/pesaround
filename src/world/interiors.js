@@ -157,7 +157,7 @@ export function indoorLit(m, k) {
 }
 
 // Wall-mounted or overhead pieces that never block anyone.
-const NO_COLLIDE = new Set(['board', 'notice', 'screen', 'tv']);
+const NO_COLLIDE = new Set(['board', 'notice', 'screen', 'tv', 'curtain', 'backwall', 'ac']);
 
 // ---------- furniture geometry (model +z faces the way a seated person looks) ----------
 function merged(parts) {
@@ -176,7 +176,17 @@ function merged(parts) {
 const WOOD = '#8a5a36', WOOD_L = '#a77a4f', STEEL = '#6d7378', DARK = '#2b2d31', GREEN = '#2f4f3a', CREAM = '#efe9dd';
 const FURN = {
   // Classic three-seater desk-bench: sloped desk in front, bench behind, steel frame.
-  bench: () => merged([[1.5, 0.04, 0.42, 0, 0.74, 0.18, WOOD], [1.5, 0.04, 0.3, 0, 0.42, -0.32, WOOD], [1.5, 0.3, 0.03, 0, 0.44, 0.38, WOOD_L], [0.04, 0.74, 0.04, -0.7, 0, 0.2, STEEL], [0.04, 0.74, 0.04, 0.7, 0, 0.2, STEEL], [0.04, 0.42, 0.04, -0.7, 0, -0.4, STEEL], [0.04, 0.42, 0.04, 0.7, 0, -0.4, STEEL], [1.5, 0.03, 0.03, 0, 0.12, -0.1, STEEL]]),
+  // PES EC lecture row (from a campus classroom photo): one continuous dark laminated desk with a modesty panel,
+  // and three separate brown chairs on steel side frames behind it.
+  bench: () => { const LAM = '#5e3a24', CH = '#7a4a2c'; const p = [[1.5, 0.04, 0.5, 0, 0.74, 0.2, LAM], [1.5, 0.42, 0.02, 0, 0.32, 0.44, LAM], [0.04, 0.74, 0.04, -0.72, 0, 0.42, STEEL], [0.04, 0.74, 0.04, 0.72, 0, 0.42, STEEL]];
+    for (const x of [-0.5, 0, 0.5]) p.push([0.42, 0.04, 0.4, x, 0.45, -0.3, CH], [0.42, 0.36, 0.03, x, 0.55, -0.5, CH], [0.025, 0.45, 0.36, x - 0.19, 0, -0.3, STEEL], [0.025, 0.45, 0.36, x + 0.19, 0, -0.3, STEEL]);
+    return merged(p); },
+  // Deep red pleated curtains on a steel rod, hung in front of a classroom window.
+  curtain: () => { const p = [[1.3, 0.03, 0.03, 0, 2.68, -0.42, STEEL]]; for (let k = 0; k < 6; k++) p.push([0.22, 2.3, 0.05, -0.5 + k * 0.2, 0.36, -0.45 + (k % 2) * 0.04, k % 2 ? '#8e1420' : '#b3192b']); return merged(p); },
+  // Back wall: a framed portrait and the wall clock above eye level.
+  backwall: () => merged([[0.55, 0.7, 0.03, -0.8, 1.9, -0.5, '#6b4a2a'], [0.45, 0.6, 0.01, -0.8, 1.95, -0.48, '#c9b89a'], [0.4, 0.4, 0.03, 0.3, 2.28, -0.52, DARK], [0.35, 0.35, 0.02, 0.3, 2.3, -0.5, '#f4f2ee'], [0.02, 0.13, 0.01, 0.3, 2.47, -0.485, DARK], [0.1, 0.02, 0.01, 0.35, 2.47, -0.485, DARK]]),
+  // Ceiling cassette AC (four-way).
+  ac: () => merged([[0.84, 0.25, 0.84, 0, 0, 0, '#f2f2ef'], [0.62, 0.01, 0.62, 0, -0.006, 0, '#cfd0cc'], [0.7, 0.012, 0.08, 0, -0.008, 0.36, '#9a9c98'], [0.7, 0.012, 0.08, 0, -0.008, -0.36, '#9a9c98']]),
   // Wall-mounted 65-inch smart TV beside the board (every PES EC classroom has one).
   tv: () => merged([[1.48, 0.88, 0.06, 0, 1.0, 0, '#121314'], [1.4, 0.8, 0.01, 0, 1.04, 0.035, '#1d2f45'], [0.3, 0.04, 0.02, 0, 1.02, 0.04, '#2b2d30']]),
   board: () => merged([[3.6, 1.2, 0.04, 0, 0.9, 0, GREEN], [3.7, 0.06, 0.08, 0, 0.84, 0.02, WOOD_L], [3.7, 0.05, 0.05, 0, 2.1, 0, WOOD_L], [3.2, 0.03, 0.02, 0, 1.6, 0.03, '#dfe6df']]),

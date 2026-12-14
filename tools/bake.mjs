@@ -206,7 +206,7 @@ function areaKind(t) {
   if (/residential|commercial|retail|industrial/.test(t.landuse ?? '')) return 'urban';
   return null;
 }
-const ORDER = { urban: 0, farm: 1, bare: 1, scrub: 2, wood: 3, grass: 4, wetland: 5, parking: 6, pave: 6, field: 7, court: 8, bball: 8, plaza: 9, water: 9, pool: 10 };
+const ORDER = { urban: 0, farm: 1, bare: 1, spoil: 6, scrub: 2, wood: 3, grass: 4, wetland: 5, parking: 6, pave: 6, field: 7, court: 8, bball: 8, plaza: 9, water: 9, pool: 10 };
 const areas = [];
 for (const w of ways) {
   const k = areaKind(w.tags); if (!k) continue;
@@ -229,6 +229,8 @@ if (campus.bball) for (let i = areas.length - 1; i >= 0; i--) {
 }
 // A paved apron around the main block and Pixel Park so they don't sit in dry grass.
 areas.push({ kind: 'pave', pts: [[-92, -60], [62, -60], [62, 50], [-92, 50]] });
+// Beratana Agrahara lake is a reed-choked wetland today; its open ponds are authored in campus.json paving.
+for (const a of areas) if (/Berat[ae]na/.test(a.name ?? '') && a.kind === 'water') a.kind = 'wetland';
 areas.sort((a, b) => ORDER[a.kind] - ORDER[b.kind] || Math.abs(area(b.pts)) - Math.abs(area(a.pts)));
 
 // ---------- trees from imagery canopy ----------
