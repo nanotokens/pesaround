@@ -31,7 +31,7 @@ export const kitReady = () => !!kit;
 
 /** Parts by the name of their top-level Blender object: flat arrays of position, normal, colour and a paint flag
  *  per vertex (0 keeps its colour, 1 takes the building's colour, 2 the part's own tint). */
-function readKit(scene) {
+export function readKit(scene) {
   scene.updateMatrixWorld(true);
   const parts = {};
   scene.traverse(o => {

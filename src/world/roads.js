@@ -1,0 +1,249 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { PAL } from '../palette.js';
+import { readKit } from './town.js';
+
+// Roads as real surfaces instead of paint on the ground texture: asphalt with grain, dust toward the edges and
+// lane markings that stop short of junctions; the main roads get kerbs painted in Bangalore's black and yellow
+// bands and paver footpaths behind them; footways are laid in pavers, campus drives in jointed concrete.
+// Cast-iron manholes and painted speed breakers from the Blender street kit (tools/blender/street.py) sit on top.
+// All of it is visual: cars and people still move on the terrain, which the surfaces follow within a few cm.
+
+const STEP = 2;                       // metres between cross-sections along a road
+const KIND = { minor: 0, major: 1, campus: 2, footway: 3, kerb: 4, footpath: 5 };
+const MAJOR = /^(trunk|primary|secondary|tertiary)(_link)?$/;
+const SIDE = /^(residential|service|unclassified|living_street)$/;
+const PAVER = new THREE.Color('#a8a198');
+const KERB_W = 0.2, KERB_H = 0.12, PATH_W = 1.8;
+
+function resample(pts) {
+  const out = [];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const [ax, az] = pts[i], [bx, bz] = pts[i + 1], L = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.ceil(L / STEP));
+    for (let k = 0; k < n; k++) out.push([ax + (bx - ax) * k / n, az + (bz - az) * k / n]);
+  }
+  out.push(pts[pts.length - 1]);
+  let s = 0;
+  return out.map((p, i) => {
+    if (i) s += Math.hypot(p[0] - out[i - 1][0], p[1] - out[i - 1][1]);
+    const a = out[Math.max(0, i - 1)], b = out[Math.min(out.length - 1, i + 1)];
+    let tx = b[0] - a[0], tz = b[1] - a[1]; const l = Math.hypot(tx, tz) || 1; tx /= l; tz /= l;
+    return { x: p[0], z: p[1], s, tx, tz };
+  });
+}
+
+/** Segments of every carriageway in 20 m cells: how far a point is from the nearest other road's edge. */
+function roadGrid(roads) {
+  const C = 20, cells = new Map();
+  roads.forEach((r, ri) => {
+    for (let i = 1; i < r.pts.length; i++) {
+      const a = r.pts[i - 1], b = r.pts[i], pad = r.w / 2 + 4;
+      const x0 = Math.floor((Math.min(a[0], b[0]) - pad) / C), x1 = Math.floor((Math.max(a[0], b[0]) + pad) / C);
+      const z0 = Math.floor((Math.min(a[1], b[1]) - pad) / C), z1 = Math.floor((Math.max(a[1], b[1]) + pad) / C);
+      for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) { const k = x * 100003 + z; if (!cells.has(k)) cells.set(k, []); cells.get(k).push([ri, a, b, r.w / 2]); }
+    }
+  });
+  /** Distance from (x, z) to the edge of the nearest road other than `skip` (negative: on it). */
+  return (x, z, skip) => {
+    let best = Infinity;
+    for (const [ri, a, b, hw] of cells.get(Math.floor(x / C) * 100003 + Math.floor(z / C)) ?? []) {
+      if (ri === skip) continue;
+      const dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz || 1;
+      const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / l2));
+      best = Math.min(best, Math.hypot(x - a[0] - dx * t, z - a[1] - dz * t) - hw);
+    }
+    return best;
+  };
+}
+
+/** Building footprints in 20 m cells, so footpaths can stop at a wall. */
+function buildingGrid(buildings) {
+  const C = 20, cells = new Map();
+  for (const b of buildings) {
+    const xs = b.pts.map(p => p[0]), zs = b.pts.map(p => p[1]);
+    for (let x = Math.floor(Math.min(...xs) / C); x <= Math.floor(Math.max(...xs) / C); x++)
+      for (let z = Math.floor(Math.min(...zs) / C); z <= Math.floor(Math.max(...zs) / C); z++) { const k = x * 100003 + z; if (!cells.has(k)) cells.set(k, []); cells.get(k).push(b.pts); }
+  }
+  const inside = ([x, z], pts) => { let c = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const [xi, zi] = pts[i], [xj, zj] = pts[j]; if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) c = !c; } return c; };
+  return (x, z) => (cells.get(Math.floor(x / C) * 100003 + Math.floor(z / C)) ?? []).some(p => inside([x, z], p));
+}
+
+class Out {
+  constructor() { this.p = []; this.c = []; this.r = []; this.i = []; }
+  vert(x, y, z, col, across, along, mark, kind, hw) {
+    this.p.push(x, y, z); this.c.push(col.r, col.g, col.b); this.r.push(across, along, mark, kind * 100 + hw);
+    return this.p.length / 3 - 1;
+  }
+  /** Quad a-b-c-d (vertex indices), wound to face `up`-ward or along a given direction (checked on positions). */
+  quad(a, b, c, d, facing) {
+    const P = k => [this.p[k * 3], this.p[k * 3 + 1], this.p[k * 3 + 2]];
+    const A = P(a), B = P(b), C = P(c);
+    const n = [(B[1] - A[1]) * (C[2] - A[2]) - (B[2] - A[2]) * (C[1] - A[1]), (B[2] - A[2]) * (C[0] - A[0]) - (B[0] - A[0]) * (C[2] - A[2]), (B[0] - A[0]) * (C[1] - A[1]) - (B[1] - A[1]) * (C[0] - A[0])];
+    if (n[0] * facing[0] + n[1] * facing[1] + n[2] * facing[2] < 0) this.i.push(a, c, b, a, d, c); else this.i.push(a, b, c, a, c, d);
+  }
+  geometry() {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3));
+    g.setAttribute('aRoad', new THREE.Float32BufferAttribute(this.r, 4));
+    g.setIndex(this.i);
+    g.computeVertexNormals(); g.computeBoundingSphere();
+    return g;
+  }
+}
+
+function roadMaterial(noise) {
+  const m = new THREE.MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
+  m.customProgramCacheKey = () => 'roads';
+  m.onBeforeCompile = sh => {
+    sh.uniforms.uNoise = { value: noise };
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec4 aRoad; varying vec4 vRoad; varying vec2 vXZ;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRoad = aRoad; vXZ = (modelMatrix * vec4(position, 1.0)).xz;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec4 vRoad; varying vec2 vXZ; uniform sampler2D uNoise;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+{
+  float across = vRoad.x, along = vRoad.y, mark = vRoad.z;
+  float kind = floor(vRoad.w / 100.0 + 0.01), hw = vRoad.w - kind * 100.0, aa = abs(across);
+  float n1 = texture2D(uNoise, vXZ * 0.37).r, n2 = texture2D(uNoise, vXZ * 2.3).g, n3 = texture2D(uNoise, vXZ * 0.045).b;
+  vec3 c = diffuseColor.rgb;
+  if (kind < 1.5) {
+    // Asphalt: aggregate grain, broad patch repairs, dust drifting in from the edges, darker wheel tracks.
+    c *= 0.9 + 0.16 * n2;
+    c *= mix(1.0, 0.82 + 0.3 * n3, 0.6);
+    float lane = hw > 4.5 ? hw * 0.5 : hw;
+    float track = 1.0 - smoothstep(0.0, 0.5, abs(abs(mod(across + hw, lane) - lane * 0.5) - 0.9));
+    c *= 1.0 - 0.07 * track;
+    c = mix(c, vec3(0.55, 0.47, 0.38), smoothstep(hw - 1.3, hw, aa) * (0.25 + 0.3 * n1));
+    if (kind > 0.5) {
+      float paint = 0.0;
+      paint += step(aa, 0.075) * step(fract(along / 9.0), 0.33);
+      if (hw > 4.0) paint += step(abs(aa - (hw - 0.4)), 0.075);
+      c = mix(c, vec3(0.86, 0.85, 0.8), min(paint, 1.0) * mark * (0.75 + 0.25 * n2));
+    }
+  } else if (kind < 2.5) {
+    // Campus drive: concrete bays with sawn joints every 4.5 m and down the middle.
+    c *= 0.93 + 0.1 * n2;
+    float j = step(fract(along / 4.5), 0.008) + step(aa, 0.012);
+    c *= 1.0 - 0.3 * min(j, 1.0) * mark;
+  } else if (kind < 3.5 || kind > 4.5) {
+    // Interlocking pavers: 20 x 10 cm in a running bond (footways), 30 cm squares (footpaths), dark joints.
+    vec2 g = kind < 3.5 ? vec2(along / 0.2 + 0.5 * mod(floor(across / 0.1), 2.0), across / 0.1) : vec2(along, across) / 0.3;
+    vec2 f = fract(g);
+    float joint = step(f.x, 0.06) + step(f.y, 0.08);
+    float tone = texelFetch(uNoise, ivec2(mod(floor(g), 256.0)), 0).r;
+    c *= (0.88 + 0.18 * tone) * (1.0 - 0.25 * min(joint, 1.0));
+  } else {
+    // Kerb stones in alternating black and yellow 1 m bands, worn at the top edge.
+    float band = step(0.5, fract(along / 1.0));
+    c = mix(vec3(0.07, 0.07, 0.07), vec3(0.78, 0.6, 0.1), band) * (0.85 + 0.2 * n2);
+  }
+  diffuseColor.rgb = c;
+}`);
+  };
+  return m;
+}
+
+/** Road surfaces, kerbs and footpaths as one group; street parts are added when their kit arrives. */
+export function buildRoads(world, heightAt, noise) {
+  const group = new THREE.Group(); group.name = 'roads';
+  const all = world.roads.filter(r => r.pts.length > 1 && !/motorway/.test(r.kind));
+  const cars = all.filter(r => !/footway|path|steps|cycleway/.test(r.kind) && !r.unpaved && r.kind !== 'track');
+  const near = roadGrid(cars), wall = buildingGrid(world.buildings);
+  const surf = new Out(), raised = new Out();
+  const RANK = { footway: 0, path: 0, cycleway: 0, service: 2, living_street: 2, residential: 3, unclassified: 3 };
+  const parts = [];                     // [name, x, y, z, rx, rz, tx, tz, scaleX]
+  all.forEach(r => {
+    if (r.unpaved || r.kind === 'track' || r.kind === 'steps') return;
+    const ri = cars.indexOf(r), foot = ri < 0;
+    const kind = foot ? KIND.footway : r.campus ? KIND.campus : MAJOR.test(r.kind) ? KIND.major : KIND.minor;
+    const col = new THREE.Color(foot ? PAL.footway : r.campus ? PAL.campusRoad : PAL.asphalt);
+    const hw = r.w / 2, S = resample(r.pts), lift = 0.035 + (RANK[r.kind] ?? 5) * 0.004 + (ri >= 0 ? (ri % 5) * 0.0015 : 0);
+    const cols = Math.max(1, Math.ceil(r.w / 3.5));
+    // Surface: a ribbon `cols` quads wide, every vertex on the terrain.
+    let prev = null;
+    for (const p of S) {
+      const rx = p.tz, rz = -p.tx;      // to the right of the direction of travel
+      const mark = (ri >= 0 && near(p.x, p.z, ri) < 0.6) || p.s < 4 || S[S.length - 1].s - p.s < 4 ? 0 : 1;
+      const row = [];
+      for (let k = 0; k <= cols; k++) {
+        const a = -hw + (2 * hw * k) / cols, x = p.x + rx * a, z = p.z + rz * a;
+        row.push(surf.vert(x, heightAt(x, z) + lift, z, col, a, p.s, mark, kind, hw));
+      }
+      if (prev) for (let k = 0; k < cols; k++) surf.quad(prev[k], prev[k + 1], row[k + 1], row[k], [0, 1, 0]);
+      prev = row;
+    }
+    if (foot || r.campus) return;
+    // Kerbs and footpaths along the main roads, broken where another road joins and where a building stands.
+    if (kind === KIND.major) for (const side of [-1, 1]) {
+      let last = null;
+      for (const p of S) {
+        const rx = p.tz * side, rz = -p.tx * side;
+        const at = d => [p.x + rx * d, p.z + rz * d];
+        const [kx, kz] = at(hw + KERB_W / 2), [fx, fz] = at(hw + KERB_W + PATH_W * 0.6);
+        const ok = near(kx, kz, ri) > 0.3 && !wall(fx, fz);
+        if (!ok) { last = null; continue; }
+        const y = d => { const [x, z] = at(d); return heightAt(x, z) + lift; };
+        const v = (d, h, k) => { const [x, z] = at(d); return raised.vert(x, y(d) + h, z, k === KIND.footpath ? PAVER : col, side * d, p.s, 1, k, hw); };
+        const row = {
+          k0: v(hw, 0, KIND.kerb), k1: v(hw, KERB_H, KIND.kerb), k2: v(hw + KERB_W, KERB_H, KIND.kerb),
+          f0: v(hw + KERB_W, KERB_H, KIND.footpath), f1: v(hw + KERB_W + PATH_W, KERB_H, KIND.footpath), f2: v(hw + KERB_W + PATH_W, -0.05, KIND.footpath),
+        };
+        if (last) {
+          raised.quad(last.k0, row.k0, row.k1, last.k1, [-rx, 0, -rz]);   // kerb face toward the road
+          raised.quad(last.k1, row.k1, row.k2, last.k2, [0, 1, 0]);       // kerb top
+          raised.quad(last.f0, row.f0, row.f1, last.f1, [0, 1, 0]);       // footpath
+          raised.quad(last.f1, row.f1, row.f2, last.f2, [rx, 0, rz]);     // footpath's outer edge
+        }
+        last = row;
+      }
+    }
+    // Manholes down the bigger roads, speed breakers near the ends of side streets where they meet another road.
+    if (kind === KIND.major || r.kind === 'residential') {
+      for (let s = 25; s < S[S.length - 1].s - 10; s += 55) {
+        const p = S[Math.round(s / STEP)] ?? S[S.length - 1];
+        if (!p || near(p.x, p.z, ri) < 2) continue;
+        const off = (((s * 7) % 3) - 1) * hw * 0.35, x = p.x + p.tz * off, z = p.z - p.tx * off;
+        parts.push(['manholeFrame', x, heightAt(x, z) + lift, z, p.tz, -p.tx, p.tx, p.tz, 1], ['manholeLid', x, heightAt(x, z) + lift, z, p.tz, -p.tx, p.tx, p.tz, 1]);
+      }
+    }
+    if (SIDE.test(r.kind) && r.w >= 3.5 && S[S.length - 1].s > 40) {
+      for (const end of [0, 1]) {
+        const tip = end ? S[S.length - 1] : S[0];
+        if (near(tip.x, tip.z, ri) > 1.5) continue;        // a dead end: nobody puts a breaker there
+        const p = S[end ? Math.max(0, S.length - 1 - Math.round(14 / STEP)) : Math.round(14 / STEP)];
+        for (const name of ['humpYellow', 'humpBlack']) parts.push([name, p.x, heightAt(p.x, p.z) + lift, p.z, p.tz, -p.tx, p.tx, p.tz, r.w]);
+      }
+    }
+  });
+  const mat = roadMaterial(noise);
+  for (const [o, name] of [[surf, 'roadSurface'], [raised, 'kerbs']]) {
+    if (!o.p.length) continue;
+    const mesh = new THREE.Mesh(o.geometry(), mat); mesh.receiveShadow = true; mesh.name = name;
+    group.add(mesh);
+  }
+  new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}models/street.glb`).then(g => {
+    const kit = readKit(g.scene), p = [], n = [], c = [];
+    for (const [name, x, y, z, rx, rz, tx, tz, sx] of parts) {
+      const part = kit[name]; if (!part) continue;
+      for (let i = 0; i < part.pos.length; i += 3) {
+        const lx = part.pos[i] * sx, ly = part.pos[i + 1], lz = part.pos[i + 2];
+        p.push(x + rx * lx + tx * lz, y + ly, z + rz * lx + tz * lz);
+        const nx = part.nrm[i] / sx, ny = part.nrm[i + 1], nz = part.nrm[i + 2], l = Math.hypot(nx, ny, nz) || 1;
+        n.push((rx * nx + tx * nz) / l, ny / l, (rz * nx + tz * nz) / l);
+        c.push(part.col[i], part.col[i + 1], part.col[i + 2]);
+      }
+    }
+    if (!p.length) return;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
+    geo.computeBoundingSphere();
+    const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true }));
+    mesh.receiveShadow = true; mesh.name = 'streetParts';
+    group.add(mesh);
+  }, err => console.warn('street kit:', err?.message ?? err));
+  return group;
+}

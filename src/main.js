@@ -5,6 +5,7 @@ import { buildBuildings, buildCanopies, buildSails, facadeMaterial } from './wor
 import { buildInteriors } from './world/interiors.js';
 import { buildProps } from './world/props.js';
 import { buildDecks } from './world/decks.js';
+import { buildRoads } from './world/roads.js';
 import { buildTrees } from './world/trees.js';
 import { Spatial } from './world/spatial.js';
 import { createSky } from './sky.js';
@@ -131,6 +132,7 @@ async function boot() {
   // Signboards are drawn into canvases: make sure the mono font is ready first (or give up after 3 s).
   await Promise.race([document.fonts?.load("800 40px 'JetBrains Mono'"), new Promise(r => setTimeout(r, 3000))]).catch(() => {});
   const props = buildProps(world, facade, heightAt, phys); scene.add(props);
+  scene.add(buildRoads(world, heightAt, noise));
   scene.add(buildDecks(world, heightAt, phys));
   await tick();
   const trees = buildTrees(world, heightAt, phys); scene.add(trees);
