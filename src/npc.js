@@ -94,6 +94,10 @@ export class Crowd {
     this.im = set(n, false);
     this._c = new THREE.Color();
     this.list.forEach((p, i) => this.#paint(this.im, i, p, i));
+    // The box set is packed: awake students far from the camera take slots 0..count-1 in list order and the
+    // meshes draw only that many, so the hundreds asleep across campus cost nothing. owner[j] is the student in
+    // slot j; a slot is recoloured only when its student changes.
+    this.owner = new Int32Array(n).map((_, i) => i);
     this.hi = modelPiece('people', 'torso') ? set(CAP, true) : null;
     this.free = this.hi ? Array.from({ length: CAP }, (_, k) => CAP - 1 - k) : [];
     this._hide = new THREE.Matrix4().makeScale(0, 0, 0);
@@ -158,7 +162,7 @@ export class Crowd {
       const dx = p.x - v.x, dz = p.z - v.z, lx = dx * c - dz * s, lz = dx * s + dz * c;
       if (Math.abs(lx) >= hw || Math.abs(lz) >= hd) continue;
       if (sp > 5.5 && this.rag && !this.rag.active) {
-        p.down = true; this.#hide(i);
+        p.down = true; if (p.slot >= 0) this.#release(p);
         const loss = 1 - Math.min(0.12, 36 / v.mass);
         this.rag.start({
           owner: 'npc', look: p.look, x: p.x, y: p.y, z: p.z, yaw: p.facing,
@@ -234,34 +238,36 @@ export class Crowd {
     if (this.rag?.active && this.rag.owner === 'npc') this.rag.update(dt);
     this.frame++; this.time += dt;
     const cx = cam.x, cz = cam.z;
-    let dirty = false;
+    let j = 0, top = -1, imColor = false, hiColor = false;
     for (let i = 0; i < this.list.length; i++) {
       const p = this.list[i];
       const d2 = (p.x - cx) ** 2 + (p.z - cz) ** 2;
       const limit = p.asleep ? NEAR * NEAR : FAR * FAR;
-      if (d2 > limit) {
-        if (!p.asleep) { this.#hide(i); p.asleep = true; dirty = true; }
-        continue;
-      }
+      if (d2 > limit) { if (!p.asleep) { if (p.slot >= 0) this.#release(p); p.asleep = true; } continue; }
       p.asleep = false;
-      if (p.down) { this.#hide(i); dirty = true; continue; }
+      if (p.down) { if (p.slot >= 0) this.#release(p); continue; }
       if (p.waveT > 0) p.waveT -= dt;
       if (p.hurry > 0) p.hurry -= dt;
       if (p.mode === 'walk') this.#walk(p, dt, player);
       else if (p.mode === 'stand') p.sway += dt;
       const near = this.hi && d2 < (p.slot >= 0 ? HI + 4 : HI) ** 2;
-      if (near && !(p.slot >= 0) && this.free.length) {
-        p.slot = this.free.pop(); this.#paint(this.hi, p.slot, p, i); this.#hideIn(this.im, i);
-        for (const mesh of Object.values(this.hi)) if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-      } else if (!near && p.slot >= 0) this.#release(p);
-      if (p.slot >= 0) this.#poseOne(p, p.slot, this.hi); else this.#poseOne(p, i, this.im);
-      dirty = true;
+      if (near && !(p.slot >= 0) && this.free.length) { p.slot = this.free.pop(); this.#paint(this.hi, p.slot, p, i); hiColor = true; }
+      else if (!near && p.slot >= 0) this.#release(p);
+      if (p.slot >= 0) { this.#poseOne(p, p.slot, this.hi); if (p.slot > top) top = p.slot; continue; }
+      if (this.owner[j] !== i) { this.owner[j] = i; this.#paint(this.im, j, p, i); imColor = true; }
+      this.#poseOne(p, j, this.im); j++;
     }
-    if (dirty) for (const set of [this.im, this.hi]) if (set) for (const m of Object.values(set)) m.instanceMatrix.needsUpdate = true;
+    this.#flush(this.im, j, imColor);
+    if (this.hi) this.#flush(this.hi, top + 1, hiColor);
   }
-  #hide(i) {
-    this.#hideIn(this.im, i);
-    if (this.list[i].slot >= 0) this.#release(this.list[i]);
+  /** Draw only the first n students of a set, and upload only their matrices (and colours when they changed). */
+  #flush(set, n, colors) {
+    for (const k of KEYS) {
+      const mesh = set[k], c = DOUBLED.has(k) ? n * 2 : n;
+      mesh.count = c;
+      const m = mesh.instanceMatrix; m.clearUpdateRanges(); m.addUpdateRange(0, c * 16); m.needsUpdate = true;
+      if (colors && mesh.instanceColor) { const a = mesh.instanceColor; a.clearUpdateRanges(); a.addUpdateRange(0, c * 3); a.needsUpdate = true; }
+    }
   }
   #release(p) { this.#hideIn(this.hi, p.slot); this.free.push(p.slot); p.slot = -1; }
   #walk(p, dt, player) {

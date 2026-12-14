@@ -134,6 +134,14 @@ await hold(['KeyW'], 3);
 const cv = await page.evaluate(() => { const v = window.pes.player.vehicle; return { kmh: Math.round(v.v * 3.6), inside: window.pes.spatial.solidAt(v.x, v.z, v.y + 0.5) }; });
 check(cv.kmh > 15 && cv.inside < 0, `the car moves and stays out of buildings (${cv.kmh} km/h)`);
 
+// Parking: thinned from the baked list, and no two parked vehicles share a spot.
+const park = await page.evaluate(() => {
+  const L = window.pes.garage.parked; let close = 0;
+  for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) if (Math.hypot(L[i].x - L[j].x, L[i].z - L[j].z) < 0.6) close++;
+  return { n: L.length, baked: window.pes.world.vehicles.length, close };
+});
+check(park.n < park.baked * 0.7 && park.close === 0, `parked vehicles are thinned and never stacked (${park.n} of ${park.baked}, ${park.close} stacked)`);
+
 // Driving controls: headlights come on after dark and L switches them, H sounds the horn, C puts the camera on
 // the bonnet and back.
 const ctl = await page.evaluate(() => {

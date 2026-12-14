@@ -423,6 +423,7 @@ async function boot() {
       }
     }
     trees.userData.updateLOD(camera.position);
+    garage.lod(camera.position, dt);
     interiors.userData.update(dt, camera.position);
     if (mode !== 'title') lifts.update(dt, mode === 'play' ? player : null);
     renderer.info.reset();
