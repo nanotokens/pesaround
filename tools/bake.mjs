@@ -127,7 +127,7 @@ for (const b of campus.buildings) {
   const pts = orient(b.pts ? b.pts.map(([x, z]) => [x, z]) : arcPoly(b.arc));
   const padY = b.pad ? pads[b.pad] : undefined;
   for (const band of expandBuilding({ ...b, pts }, padY, minUnder(pts))) {
-    buildings.push({ ...band, padY, roof: sampleColor(band.pts, 1.2, band.id) ?? '#8f8a84' });
+    buildings.push({ ...band, padY, roof: b.roofColor ?? sampleColor(band.pts, 1.2, band.id) ?? '#8f8a84' });
   }
 }
 for (const c of campus.canopies) canopies.push({ ...c, pts: orient(c.pts), base: r2(heightAt(...centroid(c.pts))) });
