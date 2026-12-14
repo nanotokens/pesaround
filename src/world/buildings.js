@@ -5,7 +5,7 @@ import { slabPts, boxPts } from '../physics/collide.js';
 import { loadAround } from './stream.js';
 
 // Facade styles (aFac.z). Windows, floor lines and plinths are drawn by one shared shader from these attributes.
-export const STYLE = { plain: 0, beige: 0, pes: 1, pesLight: 1, ribbon: 2, shed: 3, kiosk: 4, glass: 5, pesGrid: 6, inner: 7, floor: 8 };
+export const STYLE = { plain: 0, beige: 0, pes: 1, pesLight: 1, ribbon: 2, shed: 3, kiosk: 4, glass: 5, pesGrid: 6, inner: 7, floor: 8, court: 9, pixel: 10, strip: 11, mrd: 12 };
 const LEVEL = 3.5;
 const col = new THREE.Color();
 
@@ -70,7 +70,7 @@ export function cap(batch, pts, y, color, up = true) {
 }
 
 function wallColor(b) {
-  if (b.style === 'pes' || b.style === 'pesGrid') return col.set(PAL.pes).clone();
+  if (b.style === 'pes' || b.style === 'pesGrid' || b.style === 'pixel') return col.set(PAL.pes).clone();
   if (b.style === 'pesLight') return col.set(PAL.pesLight).clone();
   if (b.style === 'beige') return col.set('#cdbba0').clone();
   return col.set(b.wall ?? '#e8e0d0').clone();
@@ -78,7 +78,7 @@ function wallColor(b) {
 
 /** Add one building (walls with facade attributes, door openings, parapet, roof, optional solar rows) to a batch.
  *  phys (optional) collects the matching collision prisms: [pts, y0, y1]. */
-function addBuilding(batch, b, phys) {
+function addBuilding(batch, b, phys, courts = []) {
   const pts = orient(b.pts);
   const y0 = b.base, H = Math.max(3, b.h), y1 = y0 + H, yOff = b.yOff ?? 0;
   const style = STYLE[b.style] ?? 0;
@@ -87,14 +87,18 @@ function addBuilding(batch, b, phys) {
   const trim = pesLike ? new THREE.Color(PAL.pesTrim) : wall.clone().multiplyScalar(0.9);
   const parapet = (b.parapet ?? H > 6) && style !== STYLE.shed && b.roofShape !== 'hip' ? 1.1 : 0;
   const winTop = H - yOff - parapet - 0.4;
+  const cream = new THREE.Color(PAL.pesCream);
+  // Faces that look into a campus courtyard get the cream corridor facade instead of the terracotta skin.
+  const intoCourt = (p, q, n) => pesLike && courts.some(c => inside([(p[0] + q[0]) / 2 + n[0] * 1.5, (p[1] + q[1]) / 2 + n[2] * 1.5], c));
   // Walls, split around door openings (with a lintel above and reveals through the wall's thickness).
   for (let i = 0; i < pts.length; i++) {
     const p = pts[i], q = pts[(i + 1) % pts.length];
     const dx = q[0] - p[0], dz = q[1] - p[1], L = Math.hypot(dx, dz); if (L < 0.05) continue;
     const n = [dz / L, 0, -dx / L], half = L / 2, ux = dx / L, uz = dz / L;
-    const f = (u, y) => [u - half, y - yOff, style, winTop];
+    const court = intoCourt(p, q, n), est = court ? STYLE.court : style, ecol = court ? cream : wall;
+    const f = (u, y) => [u - half, y - yOff, est, winTop];
     const at = (u, y) => [p[0] + ux * u, y, p[1] + uz * u];
-    const piece = (ua, ub, ya, yb) => { if (ub - ua > 0.01 && yb - ya > 0.01) batch.quad(at(ua, ya), at(ua, yb), at(ub, yb), at(ub, ya), n, wall, [f(ua, ya - y0), f(ua, yb - y0), f(ub, yb - y0), f(ub, ya - y0)], half); };
+    const piece = (ua, ub, ya, yb) => { if (ub - ua > 0.01 && yb - ya > 0.01) batch.quad(at(ua, ya), at(ua, yb), at(ub, yb), at(ub, ya), n, ecol, [f(ua, ya - y0), f(ua, yb - y0), f(ub, yb - y0), f(ub, ya - y0)], half); };
     const gaps = (b.doors ?? []).filter(d => d[0] === i).sort((a, c) => a[1] - c[1]);
     // Buildings you can walk into collide as 0.28 m wall slabs (outer face to the inner skin) around the open floor.
     const wallSolid = (ua, ub, ya, yb) => { if (phys && b.open && ub - ua > 0.01) phys.push([slabPts([p[0] + ux * ua, p[1] + uz * ua], [p[0] + ux * ub, p[1] + uz * ub], 0.28, -1), ya, yb]); };
@@ -113,10 +117,35 @@ function addBuilding(batch, b, phys) {
     piece(u, L, y0, y1);
     wallSolid(u, L, y0, b.open + 0.2);
   }
+  // Feature strip (Pixel Park's entrance bay): stacked blue curtain glass and yellow balconies, standing 0.12 m proud.
+  for (let sp of b.strips ?? []) {
+    // The edge nearest the strip's centre, and where along it the centre falls.
+    let best = null;
+    for (let i = 0; i < pts.length; i++) {
+      const P = pts[i], Q = pts[(i + 1) % pts.length], ex = Q[0] - P[0], ez = Q[1] - P[1], l2 = ex * ex + ez * ez || 1;
+      const t = Math.max(0, Math.min(1, ((sp.c[0] - P[0]) * ex + (sp.c[1] - P[1]) * ez) / l2));
+      const d = Math.hypot(P[0] + ex * t - sp.c[0], P[1] + ez * t - sp.c[1]);
+      if (!best || d < best.d) best = { d, P, Q, t };
+    }
+    const { P: p, Q: q } = best;
+    const dx = q[0] - p[0], dz = q[1] - p[1], L = Math.hypot(dx, dz) || 1, ux = dx / L, uz = dz / L, n = [dz / L, 0, -dx / L];
+    sp = { ...sp, u0: best.t * L - sp.w / 2, u1: best.t * L + sp.w / 2 };
+    const at = (u, y) => [p[0] + ux * u + n[0] * 0.12, y, p[1] + uz * u + n[2] * 0.12];
+    const ya = y0 + (sp.from ?? 1.4) * LEVEL, yb = y1 - parapet - 0.5, hw = (sp.u1 - sp.u0) / 2, fs = (u, y) => [u, y - y0, STYLE.strip, yb - y0];
+    batch.quad(at(sp.u0, ya), at(sp.u0, yb), at(sp.u1, yb), at(sp.u1, ya), n, col.set('#d9a93a').clone(), [fs(-hw, ya), fs(-hw, yb), fs(hw, yb), fs(hw, ya)], hw);
+    const ledge = new THREE.Color(PAL.pesTrim);
+    batch.quad(at(sp.u0 - 0.6, ya), at(sp.u0 - 0.6, ya + 0.3), at(sp.u1 + 0.6, ya + 0.3), at(sp.u1 + 0.6, ya), n, ledge);
+  }
   // The building's volume: everything above the open ground floor, or all of it, up to the roof surface.
   const roofY = b.roofShape === 'hip' ? y1 : y1 - parapet;
   if (phys) phys.push([pts, b.open ?? y0, roofY]);
-  if (b.roofShape === 'hip' && pts.length === 4) { hipRoof(batch, pts, y1, phys); return; }
+  if (b.roofShape === 'hip' && pts.length === 4) {
+    // A grid of small hip roofs (the food court's row of clay-tile peaks), or one over the whole block.
+    const [nu, nv] = b.peaks ?? [1, 1], [A, B, C, D] = pts;
+    const at = (s, t) => { const p = [A[0] + (B[0] - A[0]) * s, A[1] + (B[1] - A[1]) * s], q = [D[0] + (C[0] - D[0]) * s, D[1] + (C[1] - D[1]) * s]; return [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]; };
+    for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) hipRoof(batch, [at(i / nu, j / nv), at((i + 1) / nu, j / nv), at((i + 1) / nu, (j + 1) / nv), at(i / nu, (j + 1) / nv)], y1, phys);
+    return;
+  }
   if (parapet) {
     const inner = inset(pts, 0.35), yr = y1 - parapet;
     for (let i = 0; i < inner.length; i++) {
@@ -218,6 +247,66 @@ if (st > -0.5) {
     float w0 = step(0.22, fu) * step(fu, 0.78) * step(0.3, fy) * step(fy, 0.78);
     float rev = step(0.16, fu) * step(fu, 0.84) * step(0.24, fy) * step(fy, 0.84) * (1.0 - w0);
     win = w0; diffuseColor.rgb *= 1.0 - 0.18 * rev * band * edgeOK;
+  } else if (st > 11.5) {
+    // MRD Student Center (campus photo, 2025): two storeys of exposed brick with ribbon windows, a white storey
+    // with grey-framed windows, and a charcoal perforated (jali) box on top.
+    float fu = fract(u / 3.0 + 0.5); cell = floor(u / 3.0 + 0.5);
+    vec2 bg = vec2(u / 0.23 + 0.5 * mod(floor(y / 0.075), 2.0), y / 0.075);
+    float joint = step(fract(bg.x), 0.08) + step(fract(bg.y), 0.12);
+    vec3 brick = vec3(0.58, 0.27, 0.17) * (0.9 + 0.12 * texelFetch(uNoise, ivec2(mod(floor(bg), 256.0)), 0).g);
+    brick = mix(brick, vec3(0.5, 0.42, 0.36), min(joint, 1.0) * 0.5);
+    vec3 c = brick;
+    if (fl < 0.5) {
+      win = step(0.1, fract(u / 6.0)) * step(fract(u / 6.0), 0.45) * step(0.04, fy) * step(fy, 0.8);
+    } else if (fl < 1.5) {
+      win = step(0.45, fy) * step(fy, 0.62) * step(0.06, fract(u / 1.2)) * edgeOK;
+      c = mix(c, vec3(0.33, 0.33, 0.35), step(0.9, fy));
+    } else if (fl < 2.5) {
+      c = vec3(0.9, 0.9, 0.88);
+      float fr = step(0.2, fu) * step(fu, 0.8) * step(0.28, fy) * step(fy, 0.8);
+      win = step(0.24, fu) * step(fu, 0.76) * step(0.32, fy) * step(fy, 0.76);
+      c = mix(c, vec3(0.32, 0.33, 0.35), fr * (1.0 - win));
+    } else {
+      vec2 jg = fract(vec2(u, y) / 0.42);
+      float hole = step(0.25, jg.x) * step(jg.x, 0.75) * step(0.25, jg.y) * step(jg.y, 0.75);
+      c = mix(vec3(0.24, 0.25, 0.27), vec3(0.12, 0.12, 0.13), hole * step(0.08, fy + fl - 3.0) * band);
+      win = 0.0; cell = floor(u / 0.42);
+    }
+    diffuseColor.rgb = c;
+    win *= band * edgeOK;
+  } else if (st > 10.5) {
+    // Pixel Park's entrance strip: three floors of blue curtain glass, then two of recessed yellow balconies.
+    float k = mod(fl, 5.0), glassF = step(k, 2.5);
+    float mull = step(fract(u / 1.2), 0.05) + step(fy, 0.04);
+    float rail = (1.0 - glassF) * step(0.1, fy) * step(fy, 0.36) * step(fract(u / 0.15), 0.3);
+    float pane = glassF * (1.0 - min(mull, 1.0)) * band;
+    diffuseColor.rgb = mix(diffuseColor.rgb * (0.7 + 0.3 * step(0.36, fy)), vec3(0.12), rail);
+    diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.16, 0.42, 0.78), vec3(0.3, 0.6, 0.9), fy), pane);
+    cell = floor(u / 1.2) + fl * 9.0;
+  } else if (st > 9.5) {
+    // Pixel Park: two wide punched windows per 4.8 m bay.
+    float fu = fract(u / 4.8 + 0.5); cell = floor(u / 4.8 + 0.5);
+    win = (step(0.08, fu) * step(fu, 0.44) + step(0.56, fu) * step(fu, 0.92)) * step(0.36, fy) * step(fy, 0.72) * edgeOK * band;
+    float rev = (step(0.05, fu) * step(fu, 0.47) + step(0.53, fu) * step(fu, 0.95)) * step(0.32, fy) * step(fy, 0.76) * (1.0 - win);
+    diffuseColor.rgb *= 1.0 - 0.15 * rev * band * edgeOK;
+  } else if (st > 8.5) {
+    // Courtyard face (photos of the main block's inner courts): open corridors on every floor, an orange slab
+    // edge per floor, black railings, cream columns every bay, a blue window and a brown door on the back wall.
+    float fu = fract(u / 4.8 + 0.5); cell = floor(u / 4.8 + 0.5);
+    float colm = step(fu, 0.05) + step(0.95, fu);
+    float slab = step(fy, 0.13) * step(0.5, fl + 0.5) + step(top, y);
+    float upper = step(0.5, fl);
+    float bay = (1.0 - colm) * (1.0 - slab) * band;
+    vec3 cream = diffuseColor.rgb, c = cream * 0.8;
+    float wn = step(0.12, fu) * step(fu, 0.5) * step(0.42, fy) * step(fy, 0.82);
+    float dr = step(0.64, fu) * step(fu, 0.8) * step(0.13, fy) * step(fy, 0.82);
+    c = mix(c, vec3(0.34, 0.19, 0.11), dr * bay);
+    c = mix(c, cream, colm);
+    c = mix(c, vec3(0.85, 0.43, 0.17), min(slab, 1.0));
+    float bars = step(fract(u / 0.14), 0.22) + step(0.39, fy) * step(fy, 0.42);
+    c = mix(c, vec3(0.05), min(bars, 1.0) * bay * upper * step(0.13, fy) * step(fy, 0.42));
+    diffuseColor.rgb = c;
+    win = wn * bay;
   } else if (st > 7.5) {
     // Floor tiles in world x/z (u, y carry x, z here): 60 cm kota stone with dark joints and slight tone variation.
     vec2 g = vec2(u, y) / 0.6, fg = fract(g);
@@ -276,7 +365,7 @@ export function buildBuildings(world, material, phys) {
   const sink = { push(item) { if (linked) linked.addSolid(item[0], item[1], item[2]); else phys?.push(item); } };
   group.userData.loadAround = (x, z, radius, budget = 1) => loadAround(pending, 250, x, z, radius, budget, (_key, list) => {
     const batch = new Batch();
-    for (const b of list) addBuilding(batch, b, sink);
+    for (const b of list) addBuilding(batch, b, sink, b.campus ? world.courts ?? [] : []);
     if (!batch.p.length) return;
     const mesh = new THREE.Mesh(batch.geometry(), material);
     mesh.castShadow = mesh.receiveShadow = true;

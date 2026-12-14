@@ -157,7 +157,7 @@ export function indoorLit(m, k) {
 }
 
 // Wall-mounted or overhead pieces that never block anyone.
-const NO_COLLIDE = new Set(['board', 'notice', 'screen']);
+const NO_COLLIDE = new Set(['board', 'notice', 'screen', 'tv']);
 
 // ---------- furniture geometry (model +z faces the way a seated person looks) ----------
 function merged(parts) {
@@ -177,6 +177,8 @@ const WOOD = '#8a5a36', WOOD_L = '#a77a4f', STEEL = '#6d7378', DARK = '#2b2d31',
 const FURN = {
   // Classic three-seater desk-bench: sloped desk in front, bench behind, steel frame.
   bench: () => merged([[1.5, 0.04, 0.42, 0, 0.74, 0.18, WOOD], [1.5, 0.04, 0.3, 0, 0.42, -0.32, WOOD], [1.5, 0.3, 0.03, 0, 0.44, 0.38, WOOD_L], [0.04, 0.74, 0.04, -0.7, 0, 0.2, STEEL], [0.04, 0.74, 0.04, 0.7, 0, 0.2, STEEL], [0.04, 0.42, 0.04, -0.7, 0, -0.4, STEEL], [0.04, 0.42, 0.04, 0.7, 0, -0.4, STEEL], [1.5, 0.03, 0.03, 0, 0.12, -0.1, STEEL]]),
+  // Wall-mounted 65-inch smart TV beside the board (every PES EC classroom has one).
+  tv: () => merged([[1.48, 0.88, 0.06, 0, 1.0, 0, '#121314'], [1.4, 0.8, 0.01, 0, 1.04, 0.035, '#1d2f45'], [0.3, 0.04, 0.02, 0, 1.02, 0.04, '#2b2d30']]),
   board: () => merged([[3.6, 1.2, 0.04, 0, 0.9, 0, GREEN], [3.7, 0.06, 0.08, 0, 0.84, 0.02, WOOD_L], [3.7, 0.05, 0.05, 0, 2.1, 0, WOOD_L], [3.2, 0.03, 0.02, 0, 1.6, 0.03, '#dfe6df']]),
   tdesk: () => merged([[1.4, 0.05, 0.7, 0, 0.75, 0, WOOD], [1.38, 0.72, 0.03, 0, 0.03, -0.33, WOOD_L], [0.03, 0.75, 0.66, -0.68, 0, 0, WOOD], [0.03, 0.75, 0.66, 0.68, 0, 0, WOOD], [0.45, 0.04, 0.45, 0, 0.45, -0.75, DARK], [0.45, 0.5, 0.04, 0, 0.47, -0.97, DARK]]),
   labdesk: () => merged([[2.4, 0.04, 0.75, 0, 0.74, 0, '#e8e4dc'], [0.05, 0.74, 0.7, -1.15, 0, 0, STEEL], [0.05, 0.74, 0.7, 1.15, 0, 0, STEEL], [0.5, 0.34, 0.03, -0.6, 0.85, 0.22, DARK], [0.5, 0.34, 0.03, 0.6, 0.85, 0.22, DARK], [0.46, 0.3, 0.01, -0.6, 0.87, 0.2, '#30475e'], [0.46, 0.3, 0.01, 0.6, 0.87, 0.2, '#30475e'], [0.4, 0.02, 0.15, -0.6, 0.78, -0.12, '#cfcfcf'], [0.4, 0.02, 0.15, 0.6, 0.78, -0.12, '#cfcfcf'], [0.44, 0.04, 0.44, -0.6, 0.45, -0.65, '#1f3a5c'], [0.44, 0.04, 0.44, 0.6, 0.45, -0.65, '#1f3a5c']]),

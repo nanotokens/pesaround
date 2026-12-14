@@ -34,9 +34,9 @@ class Frame {
   l([x, z]) { const dx = x - this.o[0], dz = z - this.o[1]; return [dx * this.c + dz * this.s, -dx * this.s + dz * this.c]; }
   rot(r) { return r - this.ang; } // local facing -> world rotation.y (model +z forward)
 }
-function frameFor(pts, axis) {
-  if (axis === 'x') return new Frame([0, 0], 0);
-  if (axis === 'z') return new Frame([0, 0], Math.PI / 2);
+function frameFor(pts, axis, fr) {
+  if (axis === 'x') return fr ? new Frame(fr.o, fr.ang) : new Frame([0, 0], 0);
+  if (axis === 'z') return fr ? new Frame(fr.o, fr.ang + Math.PI / 2) : new Frame([0, 0], Math.PI / 2);
   // Longest edge decides the u axis.
   let best = 0, ang = 0;
   for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L > best) { best = L; ang = Math.atan2(b[1] - a[1], b[0] - a[0]); } }
@@ -54,7 +54,10 @@ export function expandBuilding(b, padY, baseFallback) {
   return [{
     id: b.id, name: b.name, group: b.group, pts: orient(b.pts.map(p => [r2(p[0]), r2(p[1])])),
     levels: b.levels, base: r2(base), h: r1(roofY - base + 1.1), yOff: r2(PLINTH + 0.3),
-    parapet: b.roof !== 'hip', style: b.style, solar: !!b.solar, campus: true, curved: !!b.arc, roofShape: b.roof,
+    parapet: b.roof !== 'hip', style: b.style, solar: !!b.solar, campus: true, curved: !!b.arc, roofShape: b.roof, ...(b.peaks ? { peaks: b.peaks } : {}),
+    // Facade strips are authored on an edge of the authored outline; store the strip's centre so the renderer can
+    // find the edge again after it orients the ring.
+    ...(b.strips ? { strips: b.strips.map(sp => { const p = b.pts[sp.edge], q = b.pts[(sp.edge + 1) % b.pts.length]; return { c: [r2(p[0] + (q[0] - p[0]) * sp.at), r2(p[1] + (q[1] - p[1]) * sp.at)], w: sp.w, from: sp.from }; }) } : {}),
   }];
 }
 
@@ -155,7 +158,7 @@ const CORE = { lane: 1.4, wall: 0.1, run: 0.3, start: 1.3, land: 3.4, end: 5.0, 
 /** Stairs and a lift through every storey, a plate per storey with a ceiling under it, and the rooms on each. */
 function buildStack(I, spec, b, ring, floorY0, node, edge) {
   const storeys = Math.max(2, Math.min(spec.storeys, b.levels || spec.storeys));
-  const f = frameFor(ring, spec.axis ?? (b.curved ? 'x' : undefined));
+  const f = frameFor(ring, spec.axis ?? (b.curved ? 'x' : undefined), spec.frame);
   const inner = insetRing(ring, 0.28);
   const [u0, v0, u1, v1] = localBox(f, inner);
   // The landing faces the corridor (or the middle of a hall); the core runs back into the room band.
@@ -363,7 +366,7 @@ function corridorStrips(spec, iv0, iv1) {
 }
 
 function corridorLayout(I, spec, b, ring, floorY, ceilY, doors, node, edge) {
-  const f = frameFor(ring, spec.axis);
+  const f = frameFor(ring, spec.axis, spec.frame);
   const [u0, v0, u1, v1] = localBox(f, ring.map(p => p));
   const iu0 = u0 + 0.3, iu1 = u1 - 0.3, iv0 = v0 + 0.3, iv1 = v1 - 0.3, cw = 3;
   const strips = corridorStrips(spec, iv0, iv1);
@@ -436,6 +439,8 @@ function furnishRoom(I, f, use, u0, v0, u1, v1, floorY, ceilY, side, doorU) {
   if (use === 'class' || use === 'seminar') {
     put(I, f, 'board', bu + dir * 0.1, cv, face + Math.PI, floorY);
     put(I, f, 'tdesk', bu + dir * 1.4, cv + D * 0.22, face + Math.PI, floorY);
+    const tvV = Math.min(2.75, D / 2 - 0.85);
+    if (tvV > 2.55) put(I, f, 'tv', bu + dir * 0.1, cv - tvV, face + Math.PI, floorY);
     const cols = D > 8 ? [-1.65, -3.35, 1.65, 3.35] : [-1.7, 1.7];
     for (let row = 0, u = bu + dir * 2.9; dir > 0 ? u < u1 - 0.7 : u > u0 + 0.7; u += dir * (use === 'seminar' ? 1.0 : 1.15), row++)
       for (const dv of cols) {
@@ -497,7 +502,7 @@ function furnishRoom(I, f, use, u0, v0, u1, v1, floorY, ceilY, side, doorU) {
 }
 
 function hallLayout(I, spec, b, ring, floorY, ceilY, doors, node, edge) {
-  const f = frameFor(ring, spec.axis ?? (b.curved ? 'x' : undefined));
+  const f = frameFor(ring, spec.axis ?? (b.curved ? 'x' : undefined), spec.frame);
   const [u0, v0, u1, v1] = localBox(f, ring);
   const iu0 = u0 + 0.6, iu1 = u1 - 0.6, iv0 = v0 + 0.6, iv1 = v1 - 0.6, cu = (iu0 + iu1) / 2, cv = (iv0 + iv1) / 2;
   const inRing = (u, v, m = 1.2) => { const p = f.w(u, v); return inside(p, ring) && polyDist(p, ring) > m; };
@@ -633,21 +638,54 @@ export function makeFeatures(c, pads, heightAt) {
     const s = c.stage, y = coreY + s.h;
     prism(s.pts, coreY - 0.2, y, '#d8d0c0'); F.floors.push({ pts: s.pts, y: r2(y), kind: 'step' });
     const [x0, z0, x1, z1] = bboxOf(s.pts);
-    for (const [x, z] of [[x0 + 0.4, z0 + 0.4], [x1 - 0.4, z0 + 0.4], [x0 + 0.4, z1 - 0.4], [x1 - 0.4, z1 - 0.4]]) box(x, y, z, 0.35, s.canopy - s.h, 0.35, '#e6e1d8');
-    box((x0 + x1) / 2, coreY + s.canopy, (z0 + z1) / 2, x1 - x0 + 2, 0.35, z1 - z0 + 2, '#f1ede6');
+    if (s.canopy) {
+      for (const [x, z] of [[x0 + 0.4, z0 + 0.4], [x1 - 0.4, z0 + 0.4], [x0 + 0.4, z1 - 0.4], [x1 - 0.4, z1 - 0.4]]) box(x, y, z, 0.35, s.canopy - s.h, 0.35, '#e6e1d8');
+      box((x0 + x1) / 2, coreY + s.canopy, (z0 + z1) / 2, x1 - x0 + 2, 0.35, z1 - z0 + 2, '#f1ede6');
+    }
     // Two steps up to the stage on its open side.
     box(x0 - 0.5, coreY, (z0 + z1) / 2, 1.0, s.h / 2, 6, '#cfc7b8');
     F.floors.push({ pts: [[x0 - 1, (z0 + z1) / 2 - 3], [x0, (z0 + z1) / 2 - 3], [x0, (z0 + z1) / 2 + 3], [x0 - 1, (z0 + z1) / 2 + 3]], y: r2(coreY + s.h / 2), kind: 'step' });
   }
   for (const p of c.paving ?? []) F.paint.push({ kind: p.kind, pts: p.star ? starPoly(p.star) : p.pts });
+  if (c.bball) {
+    // Basketball court: terracotta plot with painted lines (drawn by the ground texture), tiered concrete steps
+    // along the west side, each tier walkable.
+    const B = c.bball;
+    F.paint.push({ kind: 'bball', pts: B.plot, court: { c: B.c, rot: B.rot, len: B.len, w: B.w } });
+    const s = B.steps;
+    if (s) {
+      const dx = s.b[0] - s.a[0], dz = s.b[1] - s.a[1], L = Math.hypot(dx, dz);
+      // Outward = away from the court centre.
+      let nx = -dz / L, nz = dx / L;
+      if ((s.a[0] - B.c[0]) * nx + (s.a[1] - B.c[1]) * nz < 0) { nx = -nx; nz = -nz; }
+      const y0 = heightAt((s.a[0] + s.b[0]) / 2, (s.a[1] + s.b[1]) / 2);
+      for (let k = 0; k < s.tiers; k++) {
+        const o0 = k * s.depth, o1 = s.tiers * s.depth + 0.4;
+        const pts = [[s.a[0] + nx * o0, s.a[1] + nz * o0], [s.b[0] + nx * o0, s.b[1] + nz * o0], [s.b[0] + nx * o1, s.b[1] + nz * o1], [s.a[0] + nx * o1, s.a[1] + nz * o1]];
+        const y = y0 + (k + 1) * s.rise;
+        prism(pts, y0 - 0.2, y, k % 2 ? '#8f8a82' : '#9b968d');
+        F.floors.push({ pts, y: r2(y), kind: 'step' });
+      }
+    }
+  }
   if (c.pool) {
     const pts = c.pool.pts, [x0, z0, x1, z1] = bboxOf(pts), y = heightAt((x0 + x1) / 2, (z0 + z1) / 2);
     F.water.push({ pts, y: r2(y + 0.18) });
     // Coping: four low walls.
-    for (const [ax, az, bx, bz] of [[x0, z0, x1, z0], [x1, z0, x1, z1], [x1, z1, x0, z1], [x0, z1, x0, z0]]) {
+    for (const [ax, az, bx, bz] of pts.map((p, i) => [...p, ...pts[(i + 1) % pts.length]])) {
       const len = Math.hypot(bx - ax, bz - az); box((ax + bx) / 2, y - 0.2, (az + bz) / 2, len + 0.5, 0.65, 0.5, '#cfc8bb', Math.atan2(bx - ax, bz - az) + Math.PI / 2);
       F.walls.push([ax, az, bx, bz, y + 0.45, y - 0.2]);
     }
+  }
+  for (const fo of c.fountains ?? []) {
+    // Round courtyard fountain: blue-tiled basin behind a low cream rim, a short jet column in the middle.
+    const [fx, fz] = fo.c, y = heightAt(fx, fz), seg = 24, rim = ellipsePoly(fo.c, fo.r + 0.35, fo.r + 0.35, 0, seg), bowl = ellipsePoly(fo.c, fo.r, fo.r, 0, seg);
+    for (let i = 0; i < seg; i++) { const j = (i + 1) % seg; prism([rim[i], rim[j], bowl[j], bowl[i]], y - 0.2, y + 0.5, '#e4dccb'); }
+    prism(bowl, y - 0.2, y + 0.05, '#1f5f9e');
+    F.water.push({ pts: bowl, y: r2(y + 0.32) });
+    F.prims.push(['c', r2(fx), r2(y), r2(fz), 0.3, 1.1, '#2a6db0', 10]);
+    F.prims.push(['c', r2(fx), r2(y + 1.1), r2(fz), 0.55, 0.12, '#e4dccb', 12]);
+    F.walls.push(...rim.map((q, i) => { const n = rim[(i + 1) % seg]; return [q[0], q[1], n[0], n[1], y + 0.5, y - 0.2]; }));
   }
   if (c.sunken) {
     // Elliptical garden: lawn in the middle, a ring of seating steps rising to a rim (amphitheatre-like).
@@ -734,11 +772,32 @@ export function makeProps(c, world, heightAt, campusPts) {
   // Cricket: floodlight masts, sightscreens, boundary rope is painted.
   for (const [x, z] of c.floodlights ?? []) { const y = heightAt(x, z); cyl(x, y, z, 0.35, 30, '#9da2a6', 8); box(x, y + 30, z, 4.2, 2.6, 0.5, '#5c6064', Math.atan2(-20 - x, 165 - z)); P.trunks.push([x, z, 0.45]); }
   for (const s of c.sightscreens ?? []) { const y = heightAt(...s.c); box(s.c[0], y, s.c[1], 12, 5, 0.25, '#f3f1ea', s.rot); for (const d of [-5.5, 5.5]) box(s.c[0] + Math.cos(s.rot) * d, y, s.c[1] - Math.sin(s.rot) * d, 0.2, 5, 0.6, '#9a9a9a', s.rot); }
-  // Basketball hoops at both ends of the court.
+  // Basketball hoops at both ends of the court: a cream lattice stand behind the baseline (as in the court photo),
+  // an arm reaching over the line, a white board and an orange rim.
   for (const h of c.hoops ?? []) for (const e of [-1, 1]) {
-    const x = h.c[0] + Math.sin(h.rot) * e * (h.len / 2 - 0.5), z = h.c[1] + Math.cos(h.rot) * e * (h.len / 2 - 0.5), y = heightAt(x, z);
-    cyl(x, y, z, 0.08, 3.6, '#3a3d41', 6); box(x - Math.sin(h.rot) * e * 0.9, y + 3.05, z - Math.cos(h.rot) * e * 0.9, 1.8, 1.05, 0.06, '#f5f5f2', h.rot);
-    cyl(x - Math.sin(h.rot) * e * 1.2, y + 3.05, z - Math.cos(h.rot) * e * 1.2, 0.23, 0.03, '#d8521e', 10);
+    const ax = Math.sin(h.rot) * e, az = Math.cos(h.rot) * e; // unit vector from the centre towards this end
+    const at = d => [h.c[0] + ax * d, h.c[1] + az * d];
+    const [bx, bz] = at(h.len / 2 + 0.9), y = heightAt(bx, bz), stand = '#e2d6a8';
+    for (const s of [-0.55, 0.55]) {
+      const px = bx + Math.cos(h.rot) * s, pz = bz - Math.sin(h.rot) * s;
+      box(px, y, pz, 0.12, 3.3, 0.12, stand, h.rot);
+      for (let k = 0; k < 4; k++) box(px - ax * 0.35, y + 0.4 + k * 0.75, pz - az * 0.35, 0.06, 0.06, 0.8, stand, h.rot);
+      box(px - ax * 0.7, y, pz - az * 0.7, 0.1, 0.25, 1.6, stand, h.rot);
+    }
+    box(bx - ax * 0.7, y + 3.2, bz - az * 0.7, 1.2, 0.14, 1.6, stand, h.rot);
+    const [fx, fz] = at(h.len / 2 - 1.2);
+    box(fx + ax * 0.05, y + 2.9, fz + az * 0.05, 1.8, 1.05, 0.05, '#f5f5f2', h.rot);
+    box(fx, y + 3.08, fz, 0.59, 0.45, 0.06, '#d8521e', h.rot);
+    cyl(fx - ax * 0.25, y + 3.05, fz - az * 0.25, 0.23, 0.03, '#d8521e', 10);
+    P.trunks.push([bx, bz, 0.7]);
+  }
+  // Tall light masts beside the court with a ring of lamps on top.
+  for (const [x, z] of c.bball?.masts ?? []) {
+    const y = heightAt(x, z);
+    box(x, y - 0.2, z, 0.9, 0.7, 0.9, '#c7c0b3'); cyl(x, y, z, 0.16, 12, '#8f959b', 8);
+    box(x, y + 12, z, 1.5, 0.12, 0.5, '#6e7378');
+    for (const s of [-0.5, 0, 0.5]) box(x + s, y + 11.7, z + 0.3, 0.38, 0.3, 0.12, '#dfe3e6');
+    P.trunks.push([x, z, 0.3]);
   }
   // Rooftops: black water tanks on houses, stair/lift heads on campus blocks.
   for (const b of world.buildings) {

@@ -3,6 +3,7 @@
 //   node tools/check.mjs [--dist] [--gpu]     --dist checks the production build in dist/ instead of the dev server
 import { createServer, preview } from 'vite';
 import { chromium } from 'playwright';
+import { readFileSync } from 'node:fs';
 
 const useDist = process.argv.includes('--dist');
 const gpu = process.argv.includes('--gpu');
@@ -47,19 +48,25 @@ await hold(['KeyW'], 3);
 const follow = await page.evaluate(() => { const P = window.pes.player; let d = (P.facing + Math.PI) - P.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); return { turned: P.yaw, behind: Math.abs(d) }; });
 check(Math.abs(follow.turned - yaw0) > 0.5 && follow.behind < 0.25, `camera swings behind while walking (off by ${follow.behind.toFixed(2)} rad)`);
 
-// Walls: run east into the main block's east wing from outside, away from any door.
-await page.evaluate(() => window.pes.tp(42, 10, Math.PI / 2));
+// The main block is laid out on a grid turned 8 degrees (campus.json frames.main). F(u, v) gives world x, z.
+const FR = JSON.parse(readFileSync('data/campus.json', 'utf8')).frames.main;
+const F = (u, v) => { const a = (FR.rot * Math.PI) / 180; return [FR.origin[0] + u * Math.cos(a) - v * Math.sin(a), FR.origin[1] + u * Math.sin(a) + v * Math.cos(a)]; };
+
+// Walls: run west into the east wing's outer face (u = 62), away from its doors.
+const [wx, wz] = F(68, 32), wallX = F(62, 32)[0];
+await page.evaluate(([x, z]) => window.pes.tp(x, z, Math.PI / 2), [wx, wz]);
 await page.evaluate(() => { window.pes.player.yaw = Math.PI / 2; window.pes.player.lastLook = 1e9; });
 await hold(['ShiftLeft', 'KeyW'], 3);
 const p2 = await pos();
-check(p2.x > 29.6, `walls stop the student (x=${p2.x.toFixed(1)})`);
+check(p2.x > wallX - 0.2, `walls stop the student (x=${p2.x.toFixed(1)}, wall at ${wallX.toFixed(1)})`);
 
-// Interior: walk in through the library's west door and stand on its floor.
-await page.evaluate(() => window.pes.tp(-86, 0, -Math.PI / 2));
+// Interior: walk in through the library's west door (u = -38, v = 30) and stand on its floor.
+const [lx, lz] = F(-45, 30), [doorX] = F(-38, 30), [backX] = F(-23, 30);
+await page.evaluate(([x, z]) => window.pes.tp(x, z, -Math.PI / 2), [lx, lz]);
 await page.evaluate(() => { window.pes.player.yaw = -Math.PI / 2; window.pes.player.lastLook = 1e9; });
 await hold(['KeyW'], 4);
 const p3 = await pos();
-check(p3.x > -80 && p3.x < -57, `walks in through the library door (x=${p3.x.toFixed(1)})`);
+check(p3.x > doorX + 0.5 && p3.x < backX, `walks in through the library door (x=${p3.x.toFixed(1)})`);
 const floorY = await page.evaluate(p => window.pes.spatial.groundAt(p.x, p.z, p.y), p3);
 check(Math.abs(p3.y - floorY) < 0.05 && floorY > -0.5, `stands on the library floor (y=${p3.y.toFixed(2)})`);
 await page.evaluate(() => window.pes.frames(30, true));

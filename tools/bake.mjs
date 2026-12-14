@@ -5,13 +5,17 @@ import { gzipSync } from 'node:zlib';
 import { project, CAMPUS_WAY, BBOX } from './config.mjs';
 import { openImagery } from './imagery.mjs';
 import { r1, r2, hash, area, inside, segDist, simplify, bboxOf, centroid, arcPoly, orient, ellipsePoly } from './geo.mjs';
+import { applyFrames } from './frames.mjs';
 import { gradeTerrain, expandBuilding, makeInteriors, makeFeatures, makeProps, makeVehicles, makeNav, makeSpots, roadOverlap, LEVEL } from './bake-campus.mjs';
 
 const osm = JSON.parse(readFileSync('data/raw/osm.json', 'utf8'));
 const rawTerrain = JSON.parse(readFileSync('data/raw/terrain.json', 'utf8'));
-const campus = JSON.parse(readFileSync('data/campus.json', 'utf8'));
+const campus = applyFrames(JSON.parse(readFileSync('data/campus.json', 'utf8')));
 const img = openImagery(19);
-if (!img) console.warn('! no imagery in data/raw/imagery/19: roof colours and trees fall back to defaults');
+// Without imagery, reuse roof colours and imagery trees from an earlier bake (PES_CARRY=path/to/world.json).
+const carry = !img && process.env.PES_CARRY ? JSON.parse(readFileSync(process.env.PES_CARRY, 'utf8')) : null;
+const carryRoof = new Map([...(carry?.buildings ?? []), ...(carry?.canopies ?? [])].map(b => [b.id, b.roof ?? b.color]));
+if (!img) console.warn(carry ? `! no imagery: carrying roof colours and trees from ${process.env.PES_CARRY}` : '! no imagery in data/raw/imagery/19: roof colours and trees fall back to defaults');
 
 function ring(geom, eps = 0.4) {
   let pts = geom.map(p => project(p.lat, p.lon));
@@ -71,8 +75,8 @@ const campusPts = ring(ways.find(w => w.id === CAMPUS_WAY).geometry, 0.5);
 const inCampus = p => inside(p, campusPts);
 
 // ---------- imagery sampling ----------
-function sampleColor(pts, insetM = 1.2) {
-  if (!img) return null;
+function sampleColor(pts, insetM = 1.2, id) {
+  if (!img) return carryRoof.get(id) ?? null;
   const [x0, z0, x1, z1] = bboxOf(pts), st = Math.max(0.6, Math.sqrt(Math.abs(area(pts))) / 30);
   const cols = [];
   for (let z = z0; z <= z1; z += st) for (let x = x0; x <= x1; x += st) {
@@ -106,7 +110,7 @@ for (const w of ways) {
   if (!t.building || t['building:part'] || removed.has(w.id)) continue;
   const o = campus.osm[w.id] ?? {};
   const pts = o.pts ? orient(o.pts) : ring(w.geometry); if (!pts || Math.abs(area(pts)) < 12) continue;
-  if (t.building === 'roof') { canopies.push({ id: `osm${w.id}`, pts, h: 4, ridge: 'flat', color: sampleColor(pts) ?? '#9aa3a8' }); continue; }
+  if (t.building === 'roof') { canopies.push({ id: `osm${w.id}`, pts, h: 4, ridge: 'flat', color: sampleColor(pts, 1.2, `osm${w.id}`) ?? '#9aa3a8' }); continue; }
   const levels = o.levels ?? guessLevels(t, w.id);
   const height = o.height ?? (parseFloat(t.height) || levels * LEVEL + 1.2);
   const padY = o.pad ? pads[o.pad] : undefined;
@@ -115,7 +119,7 @@ for (const w of ways) {
     id: `osm${w.id}`, name: o.name ?? t.name, pts, levels, h: r1(height), base: r2(base), padY,
     style: o.style ?? (t.building === 'industrial' || t.building === 'warehouse' ? 'shed' : 'plain'),
     wall: o.wall ?? PALETTE[hash(w.id) % PALETTE.length],
-    roof: sampleColor(pts) ?? '#a9a49c', solar: !!o.solar, parapet: height > 6,
+    roof: sampleColor(pts, 1.2, `osm${w.id}`) ?? '#a9a49c', solar: !!o.solar, parapet: height > 6,
     campus: !!o.campus || inCampus(centroid(pts)),
   });
 }
@@ -123,7 +127,7 @@ for (const b of campus.buildings) {
   const pts = orient(b.pts ? b.pts.map(([x, z]) => [x, z]) : arcPoly(b.arc));
   const padY = b.pad ? pads[b.pad] : undefined;
   for (const band of expandBuilding({ ...b, pts }, padY, minUnder(pts))) {
-    buildings.push({ ...band, padY, roof: sampleColor(band.pts) ?? '#8f8a84' });
+    buildings.push({ ...band, padY, roof: b.roofColor ?? sampleColor(band.pts, 1.2, band.id) ?? '#8f8a84' });
   }
 }
 for (const c of campus.canopies) canopies.push({ ...c, pts: orient(c.pts), base: r2(heightAt(...centroid(c.pts))) });
@@ -202,7 +206,7 @@ function areaKind(t) {
   if (/residential|commercial|retail|industrial/.test(t.landuse ?? '')) return 'urban';
   return null;
 }
-const ORDER = { urban: 0, farm: 1, bare: 1, scrub: 2, wood: 3, grass: 4, wetland: 5, parking: 6, pave: 6, field: 7, court: 8, plaza: 9, water: 9, pool: 10 };
+const ORDER = { urban: 0, farm: 1, bare: 1, scrub: 2, wood: 3, grass: 4, wetland: 5, parking: 6, pave: 6, field: 7, court: 8, bball: 8, plaza: 9, water: 9, pool: 10 };
 const areas = [];
 for (const w of ways) {
   const k = areaKind(w.tags); if (!k) continue;
@@ -216,7 +220,13 @@ for (const r of rels) {
 
 // ---------- campus features (theatre, plaza, pool, garden) ----------
 const features = makeFeatures(campus, pads, heightAt);
-for (const p of features.paint) areas.push({ kind: p.kind, pts: p.pts });
+for (const p of features.paint) areas.push({ ...p });
+// The authored court replaces OSM's grey pitch polygon under it.
+if (campus.bball) for (let i = areas.length - 1; i >= 0; i--) {
+  const a = areas[i]; if (a.kind !== 'court') continue;
+  const cx = a.pts.reduce((s, p) => s + p[0], 0) / a.pts.length, cz = a.pts.reduce((s, p) => s + p[1], 0) / a.pts.length;
+  if (Math.hypot(cx - campus.bball.c[0], cz - campus.bball.c[1]) < 15) areas.splice(i, 1);
+}
 // A paved apron around the main block and Pixel Park so they don't sit in dry grass.
 areas.push({ kind: 'pave', pts: [[-92, -60], [62, -60], [62, 50], [-92, 50]] });
 areas.sort((a, b) => ORDER[a.kind] - ORDER[b.kind] || Math.abs(area(b.pts)) - Math.abs(area(a.pts)));
@@ -225,7 +235,7 @@ areas.sort((a, b) => ORDER[a.kind] - ORDER[b.kind] || Math.abs(area(b.pts)) - Ma
 const [bx0, bz0] = project(BBOX.north, BBOX.west), [bx1, bz1] = project(BBOX.south, BBOX.east);
 const trees = [];
 // No trees in the courtyard (theatre + stage), on the plaza, pool, garden or under canopies.
-const keepClear = [...features.paint.map(p => p.pts), ...(features.water ?? []).map(w => w.pts), [[-60, -26], [21, -26], [21, 12], [-60, 12]], ...canopies.map(c => c.pts)];
+const keepClear = [...features.paint.map(p => p.pts), ...(features.water ?? []).map(w => w.pts), ...(campus.clear ?? []).map(c => c.pts), ...canopies.map(c => c.pts)];
 if (campus.sunken) { const s = campus.sunken, f = 1 + s.tiers * 0.12 + 0.15; keepClear.push(ellipsePoly(s.c, s.rx * f, s.rz * f, s.rot, 24)); }
 if (img) {
   const C = 1.0, nx = Math.floor((bx1 - bx0) / C), nz = Math.floor((bz1 - bz0) / C);
@@ -241,7 +251,7 @@ if (img) {
   const block = (pts, pad = 0) => { const [x0, z0, x1, z1] = bboxOf(pts); for (let j = Math.max(0, Math.floor((z0 - pad - bz0) / C)); j <= Math.min(nz - 1, Math.ceil((z1 + pad - bz0) / C)); j++) for (let i = Math.max(0, Math.floor((x0 - pad - bx0) / C)); i <= Math.min(nx - 1, Math.ceil((x1 + pad - bx0) / C)); i++) if (inside([bx0 + (i + 0.5) * C, bz0 + (j + 0.5) * C], pts)) canopy[j * nx + i] = 0; };
   for (const b of buildings) block(b.pts);
   for (const p of keepClear) block(p);
-  for (const a of areas) if (/water|field|court|pool|parking/.test(a.kind)) block(a.pts);
+  for (const a of areas) if (/water|field|court|bball|pool|parking/.test(a.kind)) block(a.pts);
   for (const r of roads) for (let s = 1; s < r.pts.length; s++) {
     const foot = /footway|path|steps|cycleway/.test(r.kind);
     const [a, b] = [r.pts[s - 1], r.pts[s]], half = r.w / 2 + (foot ? 0.4 : 1.6);
@@ -267,6 +277,13 @@ if (img) {
     if (!ok) continue;
     const t = [r1(x), r1(z), r1(r), hash(k) % 4];
     trees.push(t); const key = gk(x, z); if (!grid.has(key)) grid.set(key, []); grid.get(key).push(t);
+  }
+}
+if (!img && carry) {
+  for (const t of carry.trees) {
+    const [x, z] = t;
+    if (t[3] === 9 || roadOverlap(x, z, roads, 0.8) || buildings.some(b => inside([x, z], b.pts)) || keepClear.some(p => inside([x, z], p))) continue;
+    trees.push(t);
   }
 }
 for (const p of campus.palms) {
@@ -324,7 +341,7 @@ const world = {
   interior: { floors: [...interior.floors, ...features.floors], walls: interior.walls, furn: interior.furn, lights: interior.lights, fans: interior.fans, signs: interior.signs, lifts: interior.lifts ?? [] },
   features: { prims: [...features.prims, ...props.prims], water: features.water, walls: [...features.walls, ...props.walls], lamps: props.lamps, signs: props.signs, trunks: props.trunks },
   vehicles, nav, spots,
-  spawn: { ...campus.spawn, y: r2(heightAt(campus.spawn.x, campus.spawn.z)) }, flyby: campus.flyby,
+  spawn: { ...campus.spawn, y: r2(heightAt(campus.spawn.x, campus.spawn.z)) }, flyby: campus.flyby, sails: campus.sails ?? [], courts: (campus.clear ?? []).map(c => c.pts),
   credits: 'Map data (c) OpenStreetMap contributors (ODbL). Elevation: AWS Terrain Tiles (SRTM, Copernicus). Tree positions and roof colours derived from Esri World Imagery.',
 };
 mkdirSync('public/data', { recursive: true });
