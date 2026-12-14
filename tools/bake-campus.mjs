@@ -34,9 +34,9 @@ class Frame {
   l([x, z]) { const dx = x - this.o[0], dz = z - this.o[1]; return [dx * this.c + dz * this.s, -dx * this.s + dz * this.c]; }
   rot(r) { return r - this.ang; } // local facing -> world rotation.y (model +z forward)
 }
-function frameFor(pts, axis) {
-  if (axis === 'x') return new Frame([0, 0], 0);
-  if (axis === 'z') return new Frame([0, 0], Math.PI / 2);
+function frameFor(pts, axis, fr) {
+  if (axis === 'x') return fr ? new Frame(fr.o, fr.ang) : new Frame([0, 0], 0);
+  if (axis === 'z') return fr ? new Frame(fr.o, fr.ang + Math.PI / 2) : new Frame([0, 0], Math.PI / 2);
   // Longest edge decides the u axis.
   let best = 0, ang = 0;
   for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L > best) { best = L; ang = Math.atan2(b[1] - a[1], b[0] - a[0]); } }
@@ -155,7 +155,7 @@ const CORE = { lane: 1.4, wall: 0.1, run: 0.3, start: 1.3, land: 3.4, end: 5.0, 
 /** Stairs and a lift through every storey, a plate per storey with a ceiling under it, and the rooms on each. */
 function buildStack(I, spec, b, ring, floorY0, node, edge) {
   const storeys = Math.max(2, Math.min(spec.storeys, b.levels || spec.storeys));
-  const f = frameFor(ring, spec.axis ?? (b.curved ? 'x' : undefined));
+  const f = frameFor(ring, spec.axis ?? (b.curved ? 'x' : undefined), spec.frame);
   const inner = insetRing(ring, 0.28);
   const [u0, v0, u1, v1] = localBox(f, inner);
   // The landing faces the corridor (or the middle of a hall); the core runs back into the room band.
@@ -363,7 +363,7 @@ function corridorStrips(spec, iv0, iv1) {
 }
 
 function corridorLayout(I, spec, b, ring, floorY, ceilY, doors, node, edge) {
-  const f = frameFor(ring, spec.axis);
+  const f = frameFor(ring, spec.axis, spec.frame);
   const [u0, v0, u1, v1] = localBox(f, ring.map(p => p));
   const iu0 = u0 + 0.3, iu1 = u1 - 0.3, iv0 = v0 + 0.3, iv1 = v1 - 0.3, cw = 3;
   const strips = corridorStrips(spec, iv0, iv1);
@@ -497,7 +497,7 @@ function furnishRoom(I, f, use, u0, v0, u1, v1, floorY, ceilY, side, doorU) {
 }
 
 function hallLayout(I, spec, b, ring, floorY, ceilY, doors, node, edge) {
-  const f = frameFor(ring, spec.axis ?? (b.curved ? 'x' : undefined));
+  const f = frameFor(ring, spec.axis ?? (b.curved ? 'x' : undefined), spec.frame);
   const [u0, v0, u1, v1] = localBox(f, ring);
   const iu0 = u0 + 0.6, iu1 = u1 - 0.6, iv0 = v0 + 0.6, iv1 = v1 - 0.6, cu = (iu0 + iu1) / 2, cv = (iv0 + iv1) / 2;
   const inRing = (u, v, m = 1.2) => { const p = f.w(u, v); return inside(p, ring) && polyDist(p, ring) > m; };
@@ -633,8 +633,10 @@ export function makeFeatures(c, pads, heightAt) {
     const s = c.stage, y = coreY + s.h;
     prism(s.pts, coreY - 0.2, y, '#d8d0c0'); F.floors.push({ pts: s.pts, y: r2(y), kind: 'step' });
     const [x0, z0, x1, z1] = bboxOf(s.pts);
-    for (const [x, z] of [[x0 + 0.4, z0 + 0.4], [x1 - 0.4, z0 + 0.4], [x0 + 0.4, z1 - 0.4], [x1 - 0.4, z1 - 0.4]]) box(x, y, z, 0.35, s.canopy - s.h, 0.35, '#e6e1d8');
-    box((x0 + x1) / 2, coreY + s.canopy, (z0 + z1) / 2, x1 - x0 + 2, 0.35, z1 - z0 + 2, '#f1ede6');
+    if (s.canopy) {
+      for (const [x, z] of [[x0 + 0.4, z0 + 0.4], [x1 - 0.4, z0 + 0.4], [x0 + 0.4, z1 - 0.4], [x1 - 0.4, z1 - 0.4]]) box(x, y, z, 0.35, s.canopy - s.h, 0.35, '#e6e1d8');
+      box((x0 + x1) / 2, coreY + s.canopy, (z0 + z1) / 2, x1 - x0 + 2, 0.35, z1 - z0 + 2, '#f1ede6');
+    }
     // Two steps up to the stage on its open side.
     box(x0 - 0.5, coreY, (z0 + z1) / 2, 1.0, s.h / 2, 6, '#cfc7b8');
     F.floors.push({ pts: [[x0 - 1, (z0 + z1) / 2 - 3], [x0, (z0 + z1) / 2 - 3], [x0, (z0 + z1) / 2 + 3], [x0 - 1, (z0 + z1) / 2 + 3]], y: r2(coreY + s.h / 2), kind: 'step' });
@@ -644,7 +646,7 @@ export function makeFeatures(c, pads, heightAt) {
     const pts = c.pool.pts, [x0, z0, x1, z1] = bboxOf(pts), y = heightAt((x0 + x1) / 2, (z0 + z1) / 2);
     F.water.push({ pts, y: r2(y + 0.18) });
     // Coping: four low walls.
-    for (const [ax, az, bx, bz] of [[x0, z0, x1, z0], [x1, z0, x1, z1], [x1, z1, x0, z1], [x0, z1, x0, z0]]) {
+    for (const [ax, az, bx, bz] of pts.map((p, i) => [...p, ...pts[(i + 1) % pts.length]])) {
       const len = Math.hypot(bx - ax, bz - az); box((ax + bx) / 2, y - 0.2, (az + bz) / 2, len + 0.5, 0.65, 0.5, '#cfc8bb', Math.atan2(bx - ax, bz - az) + Math.PI / 2);
       F.walls.push([ax, az, bx, bz, y + 0.45, y - 0.2]);
     }
