@@ -97,7 +97,7 @@ function fetchWorld() {
 const tick = () => new Promise(r => requestAnimationFrame(() => r()));
 
 async function boot() {
-  const modelsReady = preloadModels(['hatch', 'sedan', 'suv', 'people']); // Blender cars and students, fetched alongside the world
+  const modelsReady = preloadModels(['hatch', 'sedan', 'suv', 'duke', 'guerrilla', 'scooter', 'cycle', 'people']); // Blender cars, bikes and students, fetched alongside the world
   const world = await fetchWorld();
   await tick();
   const heightAt = makeHeight(world.terrain);

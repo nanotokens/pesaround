@@ -51,6 +51,7 @@ Hand-traced buildings, names and overrides live in `data/campus.json`. Design de
 | `node tools/mosaic.mjs 19 -100,-100,100,100 ref --grid` | Imagery reference sheet with a local-metre grid |
 | `python3 tools/blender/ground.py` | Rebuilds the Blender ground cover (grass, lantana scrub, rocks, reeds) in `public/models/ground.glb` |
 | `python3 tools/blender/street.py` | Rebuilds the Blender street parts (manholes, speed breakers) in `public/models/street.glb` |
+| `python3 tools/blender/bikes.py` | Rebuilds the Blender two-wheelers (KTM Duke, RE Guerrilla, scooter, bicycle) in `public/models/` |
 | `python3 tools/blender/town.py` | Rebuilds the Blender kit for the streets around campus (`public/models/town.glb`); needs `pip install bpy` |
 
 ---

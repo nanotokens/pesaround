@@ -16,7 +16,7 @@ export function gradeTerrain(T, specs, heightAt) {
     const dist = g.circle ? ([x, z]) => Math.max(0, Math.hypot(x - g.circle[0], z - g.circle[1]) - g.circle[2]) : p => (inside(p, g.pts) ? 0 : polyDist(p, g.pts));
     let sum = 0, n = 0;
     for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) { const p = [x0 + i * step, z0 + j * step]; if (inPad(p)) { sum += T.h[j * nx + i]; n++; } }
-    const y = n ? sum / n : heightAt(...(g.circle ?? centroid(g.pts)));
+    const y = (n ? sum / n : heightAt(...(g.circle ?? centroid(g.pts)))) + (g.offset ?? 0);
     for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
       const d = dist([x0 + i * step, z0 + j * step]); if (d > g.feather) continue;
       const t = d / g.feather, w = 1 - t * t * (3 - 2 * t);
@@ -785,8 +785,121 @@ export function makeProps(c, world, heightAt, campusPts) {
     const ang = Math.atan2(g.b[0] - g.a[0], g.b[1] - g.a[1]);
     box((g.a[0] + g.b[0]) / 2, heightAt(...g.a) + 0.95, (g.a[1] + g.b[1]) / 2, 0.08, 0.08, Math.hypot(g.b[0] - g.a[0], g.b[1] - g.a[1]) * 0.45, '#d9312b', ang);
   }
+  // Canteen in the main block courtyard: a white tensile roof on steel columns over long tables and benches,
+  // with a row of food counters along the side that faces the arc building (Google satellite z19 and the
+  // PESU Canteen pin, Dec 2026).
+  if (c.canteen) {
+    const K = c.canteen, [A, B, C, D] = K.pts, y = heightAt(...centroid(K.pts)), H = K.h ?? 7;
+    const at = (s, t) => [A[0] + (D[0] - A[0]) * s + (B[0] - A[0]) * t, A[1] + (D[1] - A[1]) * s + (B[1] - A[1]) * t];
+    const lenU = Math.hypot(D[0] - A[0], D[1] - A[1]), lenV = Math.hypot(B[0] - A[0], B[1] - A[1]);
+    const rotU = Math.atan2(D[0] - A[0], D[1] - A[1]) + Math.PI / 2; // box width along the long side
+    const grow = (k) => { const [cx, cz] = centroid(K.pts); return K.pts.map(([x, z]) => [cx + (x - cx) * k, cz + (z - cz) * k]); };
+    P.prims.push(['p', grow(1.06).map(p => p.map(r2)), r2(y + H), r2(y + H + 0.3), '#f4f2ee']);
+    P.prims.push(['p', grow(0.55).map(p => p.map(r2)), r2(y + H + 0.3), r2(y + H + 1.1), '#e9e6df']);
+    // Columns down both long sides.
+    const nCol = Math.max(2, Math.round(lenU / 5.5));
+    for (const t of [0.04, 0.96]) for (let i = 0; i <= nCol; i++) {
+      const [x, z] = at(0.03 + 0.94 * i / nCol, t);
+      cyl(x, y, z, 0.2, H, '#d9dcdf', 10); P.trunks.push([r2(x), r2(z), 0.25]);
+    }
+    // Food counters with a back wall and menu boards.
+    const ct = 1 - 1.6 / lenV, bt = 1 - 0.5 / lenV;
+    const [c0x, c0z] = at(0.06, ct), [c1x, c1z] = at(0.94, ct), [m0x, m0z] = at(0.5, ct), [w0x, w0z] = at(0.5, bt);
+    box(m0x, y, m0z, lenU * 0.88, 1.05, 0.8, '#aeb4b8', rotU);
+    box(m0x, y + 1.05, m0z, lenU * 0.88 + 0.1, 0.06, 0.95, '#e3dfd6', rotU);
+    box(w0x, y, w0z, lenU * 0.9, 3.0, 0.3, '#c4673f', rotU);
+    P.walls.push([c0x, c0z, c1x, c1z, y + 1.1, y]);
+    const out = (() => { const [cx, cz] = centroid(K.pts), [mx, mz] = at(0.5, 0), dx = mx - cx, dz = mz - cz, L = Math.hypot(dx, dz); return [dx / L, dz / L]; })();
+    const faceIn = Math.atan2(out[0], out[1]);
+    (K.stalls ?? []).forEach((text, i, all) => {
+      const [x, z] = at(0.1 + 0.8 * (i + 0.5) / all.length, bt - 0.25 / lenV);
+      P.signs.push({ text, x: r2(x), z: r2(z), rot: r2(faceIn), w: Math.min(3.2, lenU * 0.8 / all.length - 0.3), h: 0.9, y: r2(y + 2.2), wall: true });
+    });
+    const [sx, sz] = at(0.5, 0);
+    P.signs.push({ text: 'CANTEEN', sub: 'PES UNIVERSITY EC CAMPUS', x: r2(sx + out[0] * 0.5), z: r2(sz + out[1] * 0.5), rot: r2(faceIn), w: 7, h: 1.6, y: r2(y + H + 1.25), wall: true });
+    // Long tables with a bench on each side, in rows between the columns and the counters.
+    const rows = Math.max(1, Math.floor((ct - 0.18) * lenV / 2.6)), per = Math.max(1, Math.floor(lenU * 0.86 / 3.2));
+    for (let r = 0; r < rows; r++) for (let i = 0; i < per; i++) {
+      const [x, z] = at(0.07 + 0.86 * (i + 0.5) / per, 0.14 + (r + 0.5) * 2.6 / lenV);
+      if ((c.canteenSkip ?? []).some(q => inside([x, z], q))) continue;
+      box(x, y + 0.72, z, 2.4, 0.05, 0.8, '#d7d2c7', rotU);
+      box(x, y, z, 2.0, 0.72, 0.08, '#6f747a', rotU);
+      for (const sd of [-0.7, 0.7]) {
+        const bx = x + Math.sin(rotU) * sd, bz = z + Math.cos(rotU) * sd;
+        box(bx, y, bz, 2.4, 0.45, 0.3, '#8a8f95', rotU);
+      }
+    }
+  }
+  // Shops along a street: each named shop gets a rolling shutter, an awning and its board on the facade
+  // that faces the nearest road; where no building stands within reach it gets a small one-room shop of its
+  // own. Unnamed fronts fill the rest of the frontage on streets listed in shopStreets.
+  {
+    const SHOPCOL = ['#c0392b', '#1f6fb2', '#2e8b57', '#d68910', '#7d3c98', '#117a65', '#b03a2e', '#1a5276', '#af601a', '#6c3483'];
+    const streetRoads = world.roads.filter(r => !/footway|path|steps|track/.test(r.kind));
+    const nearestRoad = (x, z) => {
+      let best = null;
+      for (const r of streetRoads) for (let i = 1; i < r.pts.length; i++) {
+        const a = r.pts[i - 1], b = r.pts[i], d = segDist([x, z], a, b);
+        if (!best || d < best.d) best = { d, a, b, r };
+      }
+      return best;
+    };
+    const rayHit = (ox, oz, dx, dz, maxD) => {
+      let t = Infinity;
+      for (const bd of world.buildings) {
+        const q = bd.pts;
+        for (let k = 0; k < q.length; k++) {
+          const a = q[k], b = q[(k + 1) % q.length], sx = b[0] - a[0], sz = b[1] - a[1], den = dx * sz - dz * sx;
+          if (Math.abs(den) < 1e-9) continue;
+          const tt = ((a[0] - ox) * sz - (a[1] - oz) * sx) / den, u = ((a[0] - ox) * dz - (a[1] - oz) * dx) / den;
+          if (tt >= 0 && u >= 0 && u <= 1 && tt < t) t = tt;
+        }
+      }
+      return t <= maxD ? t : null;
+    };
+    const used = [];
+    const front = (x, z, name, sub, i, own) => {
+      const nr = nearestRoad(x, z); if (!nr) return false;
+      const { a, b, r } = nr, L = Math.hypot(b[0] - a[0], b[1] - a[1]), ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L;
+      const t = Math.max(0, Math.min(L, (x - a[0]) * ux + (z - a[1]) * uz)), fx = a[0] + ux * t, fz = a[1] + uz * t;
+      let nx = -uz, nz = ux; if ((x - fx) * nx + (z - fz) * nz < 0) { nx = -nx; nz = -nz; }
+      const edge = r.w / 2 + 2.2, ox = fx + nx * edge, oz = fz + nz * edge;
+      if (used.some(([ux2, uz2]) => Math.hypot(ux2 - ox, uz2 - oz) < 4.6)) return false;
+      if (roadOverlap(ox, oz, world.roads, 0.6) || roadOverlap(ox + nx * 3, oz + nz * 3, world.roads, 0.2)) return false;
+      const hit = rayHit(ox - nx * 1.5, oz - nz * 1.5, nx, nz, 12);
+      let px, pz;
+      if (hit !== null) { px = ox - nx * 1.5 + nx * (hit - 0.08); pz = oz - nz * 1.5 + nz * (hit - 0.08); }
+      else if (own) {
+        // A small shop of its own: 5 m frontage, 6 m deep, one storey with a parapet.
+        px = ox + nx * 0.6; pz = oz + nz * 0.6;
+        const g = heightAt(px, pz), cx = px + nx * 3, cz = pz + nz * 3, hw = 2.5, hd = 3;
+        const pts = [[cx - ux * hw - nx * hd, cz - uz * hw - nz * hd], [cx + ux * hw - nx * hd, cz + uz * hw - nz * hd], [cx + ux * hw + nx * hd, cz + uz * hw + nz * hd], [cx - ux * hw + nx * hd, cz - uz * hw + nz * hd]].map(p => p.map(r2));
+        P.prims.push(['p', pts, r2(g - 0.3), r2(g + 3.9), ['#e8dcc4', '#d9cbb0', '#efe6d2', '#d6d0c2'][i % 4]]);
+        for (let k = 0; k < 4; k++) P.walls.push([...pts[k], ...pts[(k + 1) % 4], g + 3.9, g - 0.3]);
+      } else return false;
+      used.push([ox, oz]);
+      const g = heightAt(px, pz), rot = Math.atan2(-nx, -nz), rw = Math.atan2(ux, uz) + Math.PI / 2, col = SHOPCOL[i % SHOPCOL.length];
+      const at = d => [px - nx * d, pz - nz * d];
+      let [sx, sz] = at(0.08); box(sx, g, sz, 3.6, 2.7, 0.12, '#8e9398', rw);            // shutter (rolled up half)
+      [sx, sz] = at(0.1); box(sx, g + 2.05, sz, 3.6, 0.65, 0.22, '#6f7479', rw);          // shutter box
+      [sx, sz] = at(0.75); box(sx, g + 2.75, sz, 4.2, 0.08, 1.4, col, rw);               // awning
+      [sx, sz] = at(0.12);
+      P.signs.push({ text: name, ...(sub ? { sub } : {}), x: r2(sx), z: r2(sz), rot: r2(rot), w: 4.2, h: 0.95, y: r2(g + 3.4), wall: true, small: true, bg: col, fg: i % 3 === 1 ? '#fff3c4' : '#ffffff' });
+      return true;
+    };
+    (c.shops ?? []).forEach((s, i) => front(s.at[0], s.at[1], s.name, s.sub, i, true));
+    let gi = 0;
+    for (const st of c.shopStreets ?? []) {
+      const [[ax, az], [bx, bz]] = st.seg, L = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / L, uz = (bz - az) / L;
+      for (const side of [1, -1]) for (let d = 3; d < L - 3; d += st.every ?? 5.2) {
+        const x = ax + ux * d - uz * side * 8, z = az + uz * d + ux * side * 8;
+        const nm = st.names[gi % st.names.length];
+        if (gi < (st.max ?? 24) && front(x, z, nm, null, gi + 3, false)) gi++;
+      }
+    }
+  }
   // Cricket: floodlight masts, sightscreens, boundary rope is painted.
-  for (const [x, z] of c.floodlights ?? []) { const y = heightAt(x, z); cyl(x, y, z, 0.35, 30, '#9da2a6', 8); box(x, y + 30, z, 4.2, 2.6, 0.5, '#5c6064', Math.atan2(-20 - x, 165 - z)); P.trunks.push([x, z, 0.45]); }
+  for (let [x, z] of c.floodlights ?? []) { const off = pushOffRoad(x, z, world.roads, 1.5); if (off) [x, z] = off; const y = heightAt(x, z); cyl(x, y, z, 0.35, 30, '#9da2a6', 8); box(x, y + 30, z, 4.2, 2.6, 0.5, '#5c6064', Math.atan2((c.cricket?.c[0] ?? -20) - x, (c.cricket?.c[1] ?? 165) - z)); P.trunks.push([x, z, 0.45]); }
   for (const s of c.sightscreens ?? []) { const y = heightAt(...s.c); box(s.c[0], y, s.c[1], 12, 5, 0.25, '#f3f1ea', s.rot); for (const d of [-5.5, 5.5]) box(s.c[0] + Math.cos(s.rot) * d, y, s.c[1] - Math.sin(s.rot) * d, 0.2, 5, 0.6, '#9a9a9a', s.rot); }
   // Basketball hoops at both ends of the court: a cream lattice stand behind the baseline (as in the court photo),
   // an arm reaching over the line, a white board and an orange rim.

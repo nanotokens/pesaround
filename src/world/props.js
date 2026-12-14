@@ -163,11 +163,11 @@ function radialTexture() {
 /** A board with the name in the campus type, on two posts (or flat on a wall). */
 function signboard(s, phys) {
   const g = new THREE.Group();
-  const cv = document.createElement('canvas'), W = 1024, H = Math.round((W * s.h) / s.w);
+  const cv = document.createElement('canvas'), W = s.small ? 512 : 1024, H = Math.round((W * s.h) / s.w);
   cv.width = W; cv.height = H; const x = cv.getContext('2d');
   // Letters mounted straight on a wall (MRD's lettering) have no board behind them.
-  if (!s.letters) { x.fillStyle = '#c4673f'; x.fillRect(0, 0, W, H); }
-  x.fillStyle = s.letters ?? '#fff4e6'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  if (!s.letters) { x.fillStyle = s.bg ?? '#c4673f'; x.fillRect(0, 0, W, H); }
+  x.fillStyle = s.letters ?? s.fg ?? '#fff4e6'; x.textAlign = 'center'; x.textBaseline = 'middle';
   const fs = s.letters ? H * 0.9 : H * 0.34;
   x.font = `${s.letters ? 700 : 800} ${Math.round(fs)}px ${s.letters ? 'Arial, sans-serif' : "'JetBrains Mono', ui-monospace, monospace"}`;
   if (s.letters) {
