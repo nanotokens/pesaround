@@ -23,15 +23,15 @@
   },
 
   "buildings": [
-    { "id": "main-west", "name": "PES Main Block", "group": "main", "frame": "main", "levels": 7, "style": "pesGrid", "solar": true, "pad": "core",
+    { "id": "main-west", "name": "PES Main Block", "group": "main", "frame": "main", "levels": 7, "style": "pes", "solar": true, "pad": "core",
       "pts": [[-38, -39], [-23, -39], [-23, 45], [-38, 45]] },
     { "id": "main-annex", "name": "PES Main Block", "group": "main", "frame": "main", "levels": 2, "style": "pes", "pad": "core",
       "pts": [[-57, -18], [-38, -18], [-38, 15], [-57, 15]] },
-    { "id": "main-north", "name": "PES Main Block", "group": "main", "frame": "main", "levels": 7, "style": "pesGrid", "solar": true, "pad": "core",
+    { "id": "main-north", "name": "PES Main Block", "group": "main", "frame": "main", "levels": 7, "style": "pes", "solar": true, "pad": "core",
       "pts": [[-23, -40], [32, -40], [32, -24], [-23, -24]] },
-    { "id": "main-mid", "name": "PES Main Block", "group": "main", "frame": "main", "levels": 7, "style": "pesGrid", "solar": true, "pad": "core",
+    { "id": "main-mid", "name": "PES Main Block", "group": "main", "frame": "main", "levels": 7, "style": "pes", "solar": true, "pad": "core",
       "pts": [[-4, -24], [10, -24], [10, 12], [-4, 12]] },
-    { "id": "main-south", "name": "PES Main Block", "group": "main", "frame": "main", "levels": 7, "style": "pesGrid", "solar": true, "pad": "core",
+    { "id": "main-south", "name": "PES Main Block", "group": "main", "frame": "main", "levels": 7, "style": "pes", "solar": true, "pad": "core",
       "pts": [[-9, 12], [47, 12], [47, 40], [-9, 40]] },
     { "id": "main-east", "name": "PES Main Block", "group": "main", "frame": "main", "levels": 7, "style": "pes", "solar": true, "pad": "core",
       "pts": [[47, -3], [62, -3], [62, 40], [47, 40]] },
@@ -122,6 +122,7 @@
   ],
   "pool": { "frame": "main", "pts": [[13.5, -56.5], [45.5, -56.5], [45.5, -44], [13.5, -44]] },
   "sunken": { "c": [51, -36], "rx": 7.5, "rz": 6.5, "rot": 30, "tiers": 4, "drop": 0.35 },
+  "fountains": [{ "frame": "main", "c": [-13.5, -6], "r": 1.8 }],
   "sails": [{ "frame": "main", "base": "main-arc", "c": [45, -18], "r": 7, "h": 3.2 }],
   "clear": [{ "frame": "main", "pts": [[-24, -25], [48, -25], [48, 13], [-24, 13]] }],
 
@@ -193,7 +194,7 @@
   ],
 
   "crowds": [
-    { "c": [48, -42], "r": 6, "n": 10 }, { "frame": "main", "c": [-15, -5], "r": 6, "n": 8 }, { "c": [62, 92], "r": 8, "n": 10 }, { "c": [28, -60], "r": 10, "n": 8 },
+    { "c": [48, -42], "r": 6, "n": 10 }, { "frame": "main", "c": [-13.5, 4], "r": 5, "n": 8 }, { "c": [62, 92], "r": 8, "n": 10 }, { "c": [28, -60], "r": 10, "n": 8 },
     { "c": [-25, 47], "r": 12, "n": 8 }, { "c": [80, -64], "r": 6, "n": 6 }, { "c": [-205, 300], "r": 6, "n": 4 }
   ],
 

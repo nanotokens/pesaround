@@ -651,6 +651,16 @@ export function makeFeatures(c, pads, heightAt) {
       F.walls.push([ax, az, bx, bz, y + 0.45, y - 0.2]);
     }
   }
+  for (const fo of c.fountains ?? []) {
+    // Round courtyard fountain: blue-tiled basin behind a low cream rim, a short jet column in the middle.
+    const [fx, fz] = fo.c, y = heightAt(fx, fz), seg = 24, rim = ellipsePoly(fo.c, fo.r + 0.35, fo.r + 0.35, 0, seg), bowl = ellipsePoly(fo.c, fo.r, fo.r, 0, seg);
+    for (let i = 0; i < seg; i++) { const j = (i + 1) % seg; prism([rim[i], rim[j], bowl[j], bowl[i]], y - 0.2, y + 0.5, '#e4dccb'); }
+    prism(bowl, y - 0.2, y + 0.05, '#1f5f9e');
+    F.water.push({ pts: bowl, y: r2(y + 0.32) });
+    F.prims.push(['c', r2(fx), r2(y), r2(fz), 0.3, 1.1, '#2a6db0', 10]);
+    F.prims.push(['c', r2(fx), r2(y + 1.1), r2(fz), 0.55, 0.12, '#e4dccb', 12]);
+    F.walls.push(...rim.map((q, i) => { const n = rim[(i + 1) % seg]; return [q[0], q[1], n[0], n[1], y + 0.5, y - 0.2]; }));
+  }
   if (c.sunken) {
     // Elliptical garden: lawn in the middle, a ring of seating steps rising to a rim (amphitheatre-like).
     const s = c.sunken, y = heightAt(...s.c), seg = 32;

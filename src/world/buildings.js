@@ -5,7 +5,7 @@ import { slabPts, boxPts } from '../physics/collide.js';
 import { loadAround } from './stream.js';
 
 // Facade styles (aFac.z). Windows, floor lines and plinths are drawn by one shared shader from these attributes.
-export const STYLE = { plain: 0, beige: 0, pes: 1, pesLight: 1, ribbon: 2, shed: 3, kiosk: 4, glass: 5, pesGrid: 6, inner: 7, floor: 8 };
+export const STYLE = { plain: 0, beige: 0, pes: 1, pesLight: 1, ribbon: 2, shed: 3, kiosk: 4, glass: 5, pesGrid: 6, inner: 7, floor: 8, court: 9 };
 const LEVEL = 3.5;
 const col = new THREE.Color();
 
@@ -78,7 +78,7 @@ function wallColor(b) {
 
 /** Add one building (walls with facade attributes, door openings, parapet, roof, optional solar rows) to a batch.
  *  phys (optional) collects the matching collision prisms: [pts, y0, y1]. */
-function addBuilding(batch, b, phys) {
+function addBuilding(batch, b, phys, courts = []) {
   const pts = orient(b.pts);
   const y0 = b.base, H = Math.max(3, b.h), y1 = y0 + H, yOff = b.yOff ?? 0;
   const style = STYLE[b.style] ?? 0;
@@ -87,14 +87,18 @@ function addBuilding(batch, b, phys) {
   const trim = pesLike ? new THREE.Color(PAL.pesTrim) : wall.clone().multiplyScalar(0.9);
   const parapet = (b.parapet ?? H > 6) && style !== STYLE.shed && b.roofShape !== 'hip' ? 1.1 : 0;
   const winTop = H - yOff - parapet - 0.4;
+  const cream = new THREE.Color(PAL.pesCream);
+  // Faces that look into a campus courtyard get the cream corridor facade instead of the terracotta skin.
+  const intoCourt = (p, q, n) => pesLike && courts.some(c => inside([(p[0] + q[0]) / 2 + n[0] * 1.5, (p[1] + q[1]) / 2 + n[2] * 1.5], c));
   // Walls, split around door openings (with a lintel above and reveals through the wall's thickness).
   for (let i = 0; i < pts.length; i++) {
     const p = pts[i], q = pts[(i + 1) % pts.length];
     const dx = q[0] - p[0], dz = q[1] - p[1], L = Math.hypot(dx, dz); if (L < 0.05) continue;
     const n = [dz / L, 0, -dx / L], half = L / 2, ux = dx / L, uz = dz / L;
-    const f = (u, y) => [u - half, y - yOff, style, winTop];
+    const court = intoCourt(p, q, n), est = court ? STYLE.court : style, ecol = court ? cream : wall;
+    const f = (u, y) => [u - half, y - yOff, est, winTop];
     const at = (u, y) => [p[0] + ux * u, y, p[1] + uz * u];
-    const piece = (ua, ub, ya, yb) => { if (ub - ua > 0.01 && yb - ya > 0.01) batch.quad(at(ua, ya), at(ua, yb), at(ub, yb), at(ub, ya), n, wall, [f(ua, ya - y0), f(ua, yb - y0), f(ub, yb - y0), f(ub, ya - y0)], half); };
+    const piece = (ua, ub, ya, yb) => { if (ub - ua > 0.01 && yb - ya > 0.01) batch.quad(at(ua, ya), at(ua, yb), at(ub, yb), at(ub, ya), n, ecol, [f(ua, ya - y0), f(ua, yb - y0), f(ub, yb - y0), f(ub, ya - y0)], half); };
     const gaps = (b.doors ?? []).filter(d => d[0] === i).sort((a, c) => a[1] - c[1]);
     // Buildings you can walk into collide as 0.28 m wall slabs (outer face to the inner skin) around the open floor.
     const wallSolid = (ua, ub, ya, yb) => { if (phys && b.open && ub - ua > 0.01) phys.push([slabPts([p[0] + ux * ua, p[1] + uz * ua], [p[0] + ux * ub, p[1] + uz * ub], 0.28, -1), ya, yb]); };
@@ -218,6 +222,24 @@ if (st > -0.5) {
     float w0 = step(0.22, fu) * step(fu, 0.78) * step(0.3, fy) * step(fy, 0.78);
     float rev = step(0.16, fu) * step(fu, 0.84) * step(0.24, fy) * step(fy, 0.84) * (1.0 - w0);
     win = w0; diffuseColor.rgb *= 1.0 - 0.18 * rev * band * edgeOK;
+  } else if (st > 8.5) {
+    // Courtyard face (photos of the main block's inner courts): open corridors on every floor, an orange slab
+    // edge per floor, black railings, cream columns every bay, a blue window and a brown door on the back wall.
+    float fu = fract(u / 4.8 + 0.5); cell = floor(u / 4.8 + 0.5);
+    float colm = step(fu, 0.05) + step(0.95, fu);
+    float slab = step(fy, 0.13) * step(0.5, fl + 0.5) + step(top, y);
+    float upper = step(0.5, fl);
+    float bay = (1.0 - colm) * (1.0 - slab) * band;
+    vec3 cream = diffuseColor.rgb, c = cream * 0.8;
+    float wn = step(0.12, fu) * step(fu, 0.5) * step(0.42, fy) * step(fy, 0.82);
+    float dr = step(0.64, fu) * step(fu, 0.8) * step(0.13, fy) * step(fy, 0.82);
+    c = mix(c, vec3(0.34, 0.19, 0.11), dr * bay);
+    c = mix(c, cream, colm);
+    c = mix(c, vec3(0.85, 0.43, 0.17), min(slab, 1.0));
+    float bars = step(fract(u / 0.14), 0.22) + step(0.39, fy) * step(fy, 0.42);
+    c = mix(c, vec3(0.05), min(bars, 1.0) * bay * upper * step(0.13, fy) * step(fy, 0.42));
+    diffuseColor.rgb = c;
+    win = wn * bay;
   } else if (st > 7.5) {
     // Floor tiles in world x/z (u, y carry x, z here): 60 cm kota stone with dark joints and slight tone variation.
     vec2 g = vec2(u, y) / 0.6, fg = fract(g);
@@ -276,7 +298,7 @@ export function buildBuildings(world, material, phys) {
   const sink = { push(item) { if (linked) linked.addSolid(item[0], item[1], item[2]); else phys?.push(item); } };
   group.userData.loadAround = (x, z, radius, budget = 1) => loadAround(pending, 250, x, z, radius, budget, (_key, list) => {
     const batch = new Batch();
-    for (const b of list) addBuilding(batch, b, sink);
+    for (const b of list) addBuilding(batch, b, sink, b.campus ? world.courts ?? [] : []);
     if (!batch.p.length) return;
     const mesh = new THREE.Mesh(batch.geometry(), material);
     mesh.castShadow = mesh.receiveShadow = true;

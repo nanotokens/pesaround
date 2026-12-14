@@ -42,6 +42,7 @@ export function applyFrames(c) {
   each(c.clear, (p, f) => { p.pts = pts(f, p.pts); });
   each(c.crowds, (g, f) => { g.c = W(f, g.c); });
   each(c.sails, (s, f) => { s.c = W(f, s.c); });
+  each(c.fountains, (o, f) => { o.c = W(f, o.c); });
   each(c.signs, (s, f) => { [s.x, s.z] = W(f, [s.x, s.z]); s.rot = r2((s.rot ?? 0) - f.ang); });
   return c;
 }
