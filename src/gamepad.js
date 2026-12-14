@@ -2,8 +2,8 @@
 // stand for, so every keyboard handler (ride, map, menu, camera, horn, lights) works unchanged; the sticks and
 // triggers are analog and go straight to the player.
 //
-//   Left stick   move / steer            Right stick  look
-//   RT / LT      throttle / brake        A (Cross)    jump, handbrake, fly up
+//   Left stick   move / steer (on a bike, up/down shifts your weight: stoppie / wheelie)   Right stick  look
+//   RT / LT      throttle / brake (front brake on a bike)   A (Cross)    jump, rear brake / handbrake, fly up
 //   Y (Triangle) ride, get off, sit, lift   B (Circle)   wave / fly down
 //   X (Square)   horn                    LB           headlights
 //   RB or L3     run / boost             R3           first / third person

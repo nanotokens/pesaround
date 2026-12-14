@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { boxPts } from './physics/collide.js';
 import { modelParts } from './models.js';
+import { rideBike, airBike, driveCar, specFor } from './physics/handling.js';
 
 // Low-poly vehicles built from parts. Paint parts are white in the vertex colours so one per-instance colour tints
 // them; every other part is coloured and only slightly tinted by it. Parked vehicles are instanced per model;
@@ -397,6 +398,7 @@ export class Vehicle {
     this.steer = 0; this.lean = 0; this.pitch = 0; this.roll = 0; this.spin = 0; this.grounded = true; this.impact = 0;
     this.comp = 0; this.compV = 0; this._gt = y; this.crash = false; this.down = false; this.downT = 0; this.slideT = 0; this.recover = false;
     this.fly = false; this.noclip = false;
+    this.wh = 0; this.whV = 0; this.leanV = 0; this.wt = 0; this.gear = 1; this.rpm = 0; this.shiftT = 0; // see physics/handling.js
     this.ax = 0; this.ar = 0; // longitudinal / lateral acceleration (for body pitch and roll)
     const m = this.m;
     this.mass = m.mass; this.inertia = (m.mass * (m.len * m.len + m.width * m.width)) / 12;
@@ -425,8 +427,10 @@ export class Vehicle {
     // Lean: positive z-rotation tips the top toward -x, the rider's right.
     const slow = Math.hypot(this.vx, this.vz) < 0.2;
     const bank = this.down ? this.roll : this.two ? (this.ridden || !slow ? this.lean : (this.m.kind === 'cycle' ? 0 : -0.13)) : this.roll;
-    this.tilt.position.y = -(this.comp || 0);
-    this.tilt.rotation.set(this.pitch, 0, bank, 'YXZ');
+    // Wheelie / stoppie: pitch about the rear (or front) contact patch, not the middle of the bike.
+    const wh = this.two && !this.down ? this.wh || 0 : 0, pz = wh > 0 ? -this.m.wb / 2 : this.m.wb / 2;
+    this.tilt.position.set(0, -(this.comp || 0) - pz * Math.sin(wh), pz * (1 - Math.cos(wh)));
+    this.tilt.rotation.set(this.pitch - wh, 0, bank, 'YXZ');
     this.front.position.y = this.m.r + (this.comp || 0);
     this.rear.position.y = this.m.r + (this.comp || 0);
     this.front.rotation.y = this.steer;
@@ -530,14 +534,14 @@ export class Garage {
     return v;
   }
   park(v) {
-    v.ridden = false; v.fly = false; v.noclip = false; v.vx = v.vz = v.w = 0; v.lean = 0; v.steer *= 0.3; v.sync();
+    v.ridden = false; v.fly = false; v.noclip = false; v.vx = v.vz = v.w = 0; v.lean = v.leanV = 0; v.wh = v.whV = 0; v.wt = 0; v.gear = 1; v.steer *= 0.3; v.sync();
     v.solids = this.#solidify(v.id, v.m, v.x, v.y, v.z, v.heading);
   }
 
   /** Creative flight: the vehicle ignores gravity and walls and goes where it's pointed. */
   fly(v, dt, throttle, steerIn, lift, fast) {
     const m = v.m;
-    v.fly = true; v.grounded = false; v.impact = 0; v.crash = false; v.slideT = 0;
+    v.fly = true; v.grounded = false; v.impact = 0; v.crash = false; v.slideT = 0; v.wh = v.whV = 0;
     const turn = (m.kind === 'car' ? 1.15 : 1.7) * (fast ? 0.75 : 1);
     v.heading += steerIn * turn * dt;
     v.steer += (steerIn * 0.4 - v.steer) * Math.min(1, dt * 8);
@@ -559,96 +563,32 @@ export class Garage {
     v.spin += (u / m.r) * dt;
     v.sync();
   }
-  /** Drive v for dt. throttle -1..1 (W/S), steer -1..1 (A/D, + = right), handbrake (Space), boost (Shift). */
-  drive(v, dt, throttle, steerIn, handbrake, boost) {
-    const m = v.m;
-    let top = m.top / 3.6;
-    if (v.noclip) top *= boost ? 2.6 : 1.45;
-    else if (boost && m.nitro) top *= 1.05;
+  /** Drive v for dt. input: { thr, brk, rear, steer, lean, boost } as described in physics/handling.js. */
+  drive(v, dt, input) {
+    const inp = { thr: 0, brk: 0, rear: 0, steer: 0, lean: 0, boost: false, ...input };
     const speed = Math.hypot(v.vx, v.vz, v.vy);
-    const n = Math.min(24, Math.max(1, Math.ceil((speed * dt) / 0.15))), h = dt / n;
+    const n = Math.min(24, Math.max(2, Math.ceil((speed * dt) / 0.15))), h = dt / n;
     v.impact = 0;
-    for (let i = 0; i < n; i++) this.#step(v, h, throttle, steerIn, handbrake, top);
-    v.spin += (v.v / m.r) * dt;
-    // Visual body attitude.
-    if (v.two && !v.down) {
-      const leanWant = THREE.MathUtils.clamp(Math.atan2(v.ar, G), -0.8, 0.8);
-      v.lean += (leanWant - v.lean) * Math.min(1, dt * 6);
-    }
+    for (let i = 0; i < n; i++) this.#step(v, h, inp);
+    v.spin += (v.v / v.m.r) * dt;
     v.sync();
   }
-  #step(v, h, throttle, steerIn, handbrake, top) {
-    const m = v.m, M = v.mass, L = m.wb, a = L / 2, b = L / 2;
-    const sh = Math.sin(v.heading), ch = Math.cos(v.heading);
-    // Local frame: f = forward, r = right (= -x of the model).
-    let u = v.vx * sh + v.vz * ch, w = -v.vx * ch + v.vz * sh, Om = -v.w; // Om: turn-right rate
-    const absU = Math.abs(u);
-    // Steering: lock shrinks with speed (and two-wheelers counter-steer less at low speed).
-    const lockBase = m.kind === 'car' ? (m.bus ? 0.55 : 0.6) : 0.7;
-    const lock = lockBase / (1 + (absU * absU) / (m.kind === 'car' ? 260 : 180));
-    v.steer += (steerIn * lock - v.steer) * Math.min(1, h * (m.kind === 'car' ? 7 : 9));
-    const delta = v.steer;
+  #step(v, h, inp) {
     if (v.grounded) {
-      // Longitudinal force.
-      let Fx = 0;
-      if (throttle > 0) Fx = u < -0.3 ? M * m.brake * throttle : M * m.accel * throttle * Math.max(0, 1 - (u / top) ** 2);
-      else if (throttle < 0) Fx = u > 0.3 ? M * m.brake * throttle : M * m.accel * 0.55 * throttle * Math.max(0, 1 - (u / (m.kind === 'car' ? 7 : 2.2)) ** 2);
-      else Fx = -Math.sign(u) * Math.min(0.55 * M, (absU * M) / h); // engine braking when coasting
-      if (handbrake) Fx -= Math.sign(u) * Math.min(M * m.brake * 0.7, (absU * M) / h);
-      Fx -= 0.42 * (M / 1000) * u * absU + 0.012 * M * G * Math.sign(u) * Math.min(1, absU * 4); // drag + rolling
-      // Weight transfer front/back.
-      const surf = this.#surf(v), df = (m.down ?? 0) * u * u;
-      const Nf = Math.max(0.15, (M * G * b) / L - (Fx * m.hcg) / L + df * 0.4);
-      const Nr = Math.max(0.15, (M * G * a) / L + (Fx * m.hcg) / L + df * 0.6);
-      const mu = m.mu * surf, slide = mu * (m.slide ?? 0.8);
-      const muR = mu * (handbrake ? 0.38 : 1);
-      const sgn = u >= 0 ? 1 : -1, ue = Math.max(absU, 0.5);
-      const af = Math.atan2(w + Om * a, ue) - delta * sgn, ar = Math.atan2(w - Om * b, ue);
-      // Same cornering stiffness as a saturated tyre up to about 7°, held through a full-lock corner,
-      // then a lower sliding grip once the tyre is sideways (past ~24°).
-      const lat = (alpha, peak, cap) => {
-        const ax = Math.abs(alpha);
-        if (ax < 1e-4) return 0;
-        const g = ax <= 0.12 ? peak * (ax / 0.12) : ax <= 0.42 ? peak : slide + (peak - slide) * Math.exp(-(ax - 0.42) * 4);
-        return -Math.sign(alpha) * Math.min(g, cap);
-      };
-      const Ff = lat(af, mu * Nf, mu * Nf);
-      const rearCap = Math.sqrt(Math.max(0, (muR * Nr) ** 2 - (Math.max(0, Fx) * 0.6) ** 2));
-      const Fr = lat(ar, muR * Nr, rearCap);
-      const I = v.inertia;
-      // Velocity lives in world space and is re-projected onto the turned body axes every step, which already
-      // supplies the rotating-frame terms (+wΩ, -uΩ); only the tyre and engine forces are added here.
-      let du = Fx / M, dw = (Ff * Math.cos(delta) + Fr) / M, dOm = (a * Ff * Math.cos(delta) - b * Fr) / I;
-      const sl = this.spatial.slopeAt(v.x, v.z, v.y);
-      if (sl) { const ax = -sl[0] * G, az = -sl[1] * G; du += ax * sh + az * ch; dw += -ax * ch + az * sh; }
-      let u2 = u + du * h, w2 = w + dw * h, Om2 = Om + dOm * h;
-      // Low speed: exact kinematic steering (rear axle doesn't slide), blended in below ~4 m/s and when reversing.
-      const t = u > 0 ? THREE.MathUtils.smoothstep(absU, 2.5, 5.5) : 0;
-      const OmK = (u2 * Math.tan(delta)) / L, wK = OmK * b;
-      Om2 = Om2 * t + OmK * (1 - t); w2 = w2 * t + wK * (1 - t);
-      // Two-wheelers can't corner harder than their lean allows (about 45°).
-      if (v.two) {
-        const maxA = G * (m.lean ?? (m.kind === 'cycle' ? 0.7 : 0.95));
-        const demand = Math.abs(u2 * Om2);
-        if (demand > maxA) {
-          if (v.ridden && demand > maxA * 1.5 && absU > 18) v.slideT = (v.slideT || 0) + h;
-          Om2 = (Math.sign(Om2 || 1) * maxA) / Math.max(0.5, Math.abs(u2));
-        } else v.slideT = Math.max(0, (v.slideT || 0) - h);
-        if (!v.noclip && v.ridden && (v.slideT || 0) > 0.35) v.crash = true;
-      }
-      if (throttle === 0 && !handbrake && Math.abs(u2) < 0.05 && Math.sign(u2) !== Math.sign(u)) u2 = 0;
-      v.ax = (u2 - u) / h; v.ar = u2 * Om2;
-      u = u2; w = w2; Om = Om2;
+      const surf = this.#surf(v), sl = this.spatial.slopeAt(v.x, v.z, v.y);
+      const why = v.two ? rideBike(v, h, inp, surf, sl) : driveCar(v, h, inp, surf, sl);
+      if (why && v.ridden && !v.noclip) { v.crash = true; v.crashWhy = why; }
     } else {
-      Om *= 1 - 0.2 * h; v.ax = 0; v.ar = 0;
+      if (v.two && !v.down) airBike(v, h, inp);
+      v.w *= 1 - 0.2 * h; v.ax = 0; v.ar = 0;
     }
-    v.vx = u * sh - w * ch; v.vz = u * ch + w * sh; v.w = -Om;
     v.heading += v.w * h;
     v.x += v.vx * h; v.z += v.vz * h;
+    const sp = Math.hypot(v.vx, v.vz);
     if (v.noclip) this.crowd?.bump(v);
     else this.#collide(v, h);
     this.#ground(v, h);
-    if (!v.noclip && v.two && v.ridden && v.impact > 1.3 && Math.hypot(v.vx, v.vz) > 5) v.crash = true;
+    if (!v.noclip && v.two && v.ridden && v.impact > 1.3 && sp > 5) { v.crash = true; v.crashWhy ??= 'Crashed'; }
   }
   /** Asphalt and sports turf are 1. Dirt loses grip; water is slick. */
   #surf(v) {

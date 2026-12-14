@@ -10,7 +10,8 @@
     "data:fetch": "node tools/fetch-osm.mjs && node tools/fetch-terrain.mjs",
     "data:bake": "node tools/bake.mjs",
     "snap": "node tools/snap.mjs",
-    "check": "node tools/check.mjs"
+    "check": "node tools/check.mjs",
+    "test:handling": "node tools/handling-test.mjs"
   },
   "dependencies": {
     "@vercel/analytics": "^2.0.1",

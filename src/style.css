@@ -80,6 +80,10 @@ body.touch .stick { display: block; }
 .speedo { position: absolute; right: 22px; bottom: 26px; text-align: right; opacity: 0; transition: opacity 0.3s; text-shadow: 0 1px 10px rgba(0, 0, 0, 0.6); }
 .speedo.on { opacity: 1; }
 .speedo b { display: block; font-size: 40px; font-weight: 700; line-height: 1; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; }
+.speedo .gear { display: block; font-style: normal; font-size: 11px; letter-spacing: 0.12em; opacity: 0.8; margin-top: 4px; font-variant-numeric: tabular-nums; }
+.speedo .gear .bar { display: inline-block; vertical-align: middle; width: 64px; height: 4px; margin-left: 6px; background: rgba(255, 255, 255, 0.18); border-radius: 2px; overflow: hidden; }
+.speedo .gear .bar u { display: block; height: 100%; background: #fff; text-decoration: none; }
+.speedo .gear .bar u.red { background: #ff5a4a; }
 .speedo small { font-size: 10px; letter-spacing: 0.2em; text-transform: uppercase; opacity: 0.65; }
 .ride-btn { display: none; position: absolute; right: 26px; bottom: 120px; width: 62px; height: 62px; border: 0; border-radius: 50%; background: var(--panel); font-size: 12px; font-weight: 700; pointer-events: auto; box-shadow: 0 0 0 1px var(--line); }
 body.touch .ride-btn.on { display: block; }
@@ -151,3 +155,7 @@ html.handheld #gate { display: flex; }
 
 .toast { position: absolute; left: 50%; top: 22%; transform: translateX(-50%); padding: 7px 14px; border-radius: 999px; background: var(--panel); box-shadow: 0 0 0 1px var(--line); font-size: 13px; font-weight: 600; opacity: 0; transition: opacity 0.25s; pointer-events: none; }
 .toast.on { opacity: 1; }
+.keys { width: 100%; border-collapse: collapse; margin: 4px 0 12px; font-size: 12px; }
+.keys td { padding: 3px 0; vertical-align: top; }
+.keys td:first-child { width: 112px; white-space: nowrap; }
+.keys kbd { display: inline-block; padding: 1px 6px; border-radius: 2px; background: var(--text); color: var(--ink); font: 700 10px/16px var(--mono); }
