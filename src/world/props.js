@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { waterMaterial } from './water.js';
 import { Batch } from './buildings.js';
 import { boxPts, circlePts } from '../physics/collide.js';
 
@@ -52,12 +53,13 @@ export function buildProps(world, material, heightAt, phys) {
   }
   const mesh = new THREE.Mesh(batch.geometry(), material); mesh.castShadow = mesh.receiveShadow = true; g.add(mesh);
 
-  // Pool water: dark blue tiles under a slightly reflective surface.
+  // Pool water: the shared water shader, calmer and bluer than the lake.
+  let poolMat = null;
   for (const w of F.water ?? []) {
     const shape = new THREE.Shape(w.pts.map(([x, z]) => new THREE.Vector2(x, -z)));
     const geo = new THREE.ShapeGeometry(shape).rotateX(-Math.PI / 2).translate(0, w.y, 0);
-    const water = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: '#2f5f86', emissive: '#0d2a40', transparent: true, opacity: 0.92 }));
-    water.receiveShadow = true; g.add(water);
+    poolMat ??= waterMaterial(material.userData.uniforms?.uNoise.value, { deep: '#123f5c', shallow: '#3f9fb8', rough: 0.25, scale: 2.4, amp: 0.25 });
+    const water = new THREE.Mesh(geo, poolMat); g.add(water);
   }
 
   // Street lights: instanced poles + heads; heads and a soft ground pool of light glow at night.

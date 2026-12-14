@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { ENV } from './env.js';
 
 // Time of day as a keyframe table, interpolated by hour. Bengaluru light: hazy warm horizon, soft blue overhead,
 // a long golden late afternoon. top/hor: sky; sun: sun tint + intensity; hs/hg/hi: hemisphere sky/ground/intensity;
@@ -44,23 +45,41 @@ export function sunDirection(hour, out = new THREE.Vector3()) {
 
 export function createSky(scene) {
   const uniforms = {
-    uTop: { value: new THREE.Color() }, uHor: { value: new THREE.Color() }, uSun: { value: new THREE.Color() },
-    uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uNight: { value: 0 }, uDay: { value: 1 },
+    uTop: ENV.uSkyTop, uHor: ENV.uSkyHor, uSun: ENV.uSunCol, uSunDir: ENV.uSunDir, uNight: ENV.uNight, uTime: ENV.uTime,
+    uDay: { value: 1 }, uCloud: { value: 0.5 }, uCamY: { value: 0 },
   };
   const mat = new THREE.ShaderMaterial({
     uniforms, side: THREE.BackSide, depthWrite: false, fog: false,
     vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position = p.xyww; }`,
     fragmentShader: `
-      varying vec3 vDir; uniform vec3 uTop, uHor, uSun, uSunDir; uniform float uNight, uDay;
+      varying vec3 vDir; uniform vec3 uTop, uHor, uSun, uSunDir; uniform float uNight, uDay, uTime, uCloud;
       float hash(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+      float h2(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), f.x), f.y); }
+      float fbm(vec2 p){ float a = 0.5, s = 0.0; mat2 r = mat2(1.6, 1.2, -1.2, 1.6); for (int i = 0; i < 5; i++){ s += a * vnoise(p); p = r * p; a *= 0.5; } return s; }
       void main(){
         vec3 d = normalize(vDir);
         float e = d.y;
         vec3 col = mix(uHor, uTop, pow(clamp(e, 0.0, 1.0), 0.42));
-        // Warm haze band toward the sun, below-horizon fades to the haze colour.
+        // Rayleigh-ish: the zenith deepens and the horizon whitens; warm haze band toward the sun.
         float s = max(dot(d, uSunDir), 0.0);
         col += uSun * (pow(s, 6.0) * 0.18 + pow(s, 64.0) * 0.25) * uDay * (1.0 - clamp(e, 0.0, 1.0) * 0.5);
-        col += uSun * smoothstep(0.9993, 0.9997, s) * 2.0 * uDay;
+        col += uSun * pow(s, 2.0) * 0.06 * uDay * (1.0 - clamp(e * 2.0, 0.0, 1.0));
+        float disk = smoothstep(0.99955, 0.99975, s);
+        col += uSun * disk * 6.0 * uDay;
+        // Clouds: a drifting fair-weather layer, flattened toward the horizon. Lit from the sun side, grey underneath.
+        if (e > 0.0) {
+          vec2 p = d.xz / (e + 0.08) * 1.15 + vec2(uTime * 0.0045, uTime * 0.0018);
+          float n = fbm(p * 1.3);
+          float dens = smoothstep(1.0 - uCloud, 1.0 - uCloud + 0.28, n) * smoothstep(0.0, 0.18, e);
+          float lit = clamp(0.55 + 0.45 * dot(normalize(vec3(d.x, 0.35, d.z)), uSunDir), 0.0, 1.0);
+          float edge = smoothstep(0.0, 0.5, dens);
+          vec3 day = mix(uHor * 0.78 + uTop * 0.1, vec3(1.0) * (0.75 + 0.35 * lit) + uSun * 0.22 * lit, 1.0 - edge * 0.45);
+          vec3 cloud = mix(day, uHor * 0.35 + vec3(0.02, 0.025, 0.04), uNight * 0.9);
+          cloud += uSun * pow(s, 8.0) * (1.0 - dens) * 0.8 * uDay; // silver lining toward the sun
+          col = mix(col, cloud, dens * 0.92);
+        }
         col = mix(col, uHor * 0.92, smoothstep(0.0, -0.08, e));
         // Stars.
         if (uNight > 0.01 && e > 0.0) {
@@ -91,6 +110,7 @@ export function createSky(scene) {
     sunDirection(hour, dir);
     uniforms.uTop.value.copy(state.top); uniforms.uHor.value.copy(state.hor); uniforms.uSun.value.copy(state.sun);
     uniforms.uSunDir.value.copy(dir); uniforms.uNight.value = state.night; uniforms.uDay.value = 1 - state.night;
+    ENV.uSunI.value = state.si;
     hemi.color.copy(state.hs); hemi.groundColor.copy(state.hg); hemi.intensity = state.hi;
     sun.color.copy(state.sun); sun.intensity = state.si;
     // The shadow frustum follows the focus point (player or camera target).

@@ -8,6 +8,9 @@ import { buildDecks } from './world/decks.js';
 import { buildTrees } from './world/trees.js';
 import { Spatial } from './world/spatial.js';
 import { createSky } from './sky.js';
+import { createPost } from './post.js';
+import { ENV } from './env.js';
+import { buildWater } from './world/water.js';
 import { Player, DEFAULT_LOOK } from './player.js';
 import { Garage, MODELS } from './vehicles.js';
 import { Crowd } from './npc.js';
@@ -49,7 +52,7 @@ const QUALITY = {
   medium: { dpr: 1.5, shadow: 1, shadowSize: 2048, range: 90 },
   high: { dpr: 2, shadow: 1, shadowSize: 4096, range: 130 },
 };
-let autoDpr = 1.5, autoTier = 'medium', sky = null;
+let autoDpr = 1.5, autoTier = 'medium', sky = null, post = null;
 const machine = readMachine();
 // Auto starts from the machine. A saved Low / Med / High still wins, and a weak machine never gets the big texture.
 if (settings.quality === 'auto') {
@@ -62,6 +65,11 @@ function applyQuality() {
   const dpr = settings.quality === 'auto' ? Math.min(devicePixelRatio, autoDpr) : Math.min(devicePixelRatio, q.dpr);
   renderer.setPixelRatio(dpr); renderer.setSize(innerWidth, innerHeight, false);
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  if (post) {
+    // Low (chosen, or Auto pushed all the way down) renders straight to the screen with no post effects.
+    post.enabled = settings.quality === 'auto' ? autoDpr >= 0.95 : settings.quality !== 'low';
+    post.setSize(innerWidth, innerHeight, dpr);
+  }
   if (!sky) return;
   // Auto keeps the medium shadow until the frame rate has already forced the resolution down, then turns it off.
   // The gap between 1.15 and 1.35 keeps the map from being rebuilt on every small step.
@@ -145,6 +153,9 @@ async function boot() {
   await tick();
 
   sky = createSky(scene);
+  scene.add(buildWater(world, heightAt, noise));
+  renderer.info.autoReset = false;
+  post = createPost(renderer, scene, camera);
   applyQuality();
   // three.js shares one shadow depth material between all casters and re-resolves its shader whenever consecutive
   // casters differ in instancing or instance colours; each kind gets its own so none ever switches.
@@ -335,6 +346,7 @@ async function boot() {
   function frame(dt, forced = false) {
     pull();
     if (settings.clock === 'real') hour = localHour();
+    ENV.uTime.value += dt;
     if (mode === 'title') flyby(dt);
     else if (mode === 'spectate') { player.update(dt); spectator.update(dt); focus.set(camera.position.x, heightAt(camera.position.x, camera.position.z), camera.position.z); }
     else { player.update(dt); focus.copy(player.pos); }
@@ -376,7 +388,9 @@ async function boot() {
     trees.userData.updateLOD(camera.position);
     interiors.userData.update(dt, camera.position);
     if (mode !== 'title') lifts.update(dt, mode === 'play' ? player : null);
-    renderer.render(scene, camera);
+    renderer.info.reset();
+    const golden = Math.max(0, 1 - Math.abs(hour - 17.6) / 1.2) + Math.max(0, 1 - Math.abs(hour - 6.6) / 0.9);
+    post.render(st.night, Math.min(1, golden));
     if (!forced) { ui.frame(dt, hour, mode); hudVehicle(); }
   }
   function loop(now) {
