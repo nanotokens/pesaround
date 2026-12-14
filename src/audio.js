@@ -116,11 +116,13 @@ export function createSound() {
         src.start(now); src.stop(now + dur + 0.02);
       }
 
-      const eng = s.vehicle && (s.mode === 'play' || s.mode === 'spectate') ? Math.min(0.055, 0.01 + (s.vSpeed ?? 0) * 0.0011) : 0;
-      towards(engineG.gain, eng, 0.15);
-      const bike = s.kind && s.kind !== 'car';
-      towards(engine.frequency, (bike ? 62 : 40) + (s.vSpeed ?? 0) * (bike ? 3.4 : 1.8) + (s.flying ? 18 : 0), 0.12);
-      towards(engineF.frequency, 160 + Math.min(900, (s.vSpeed ?? 0) * 16), 0.15);
+      // Engine note follows the revs (gear changes drop the pitch); a bicycle makes no engine sound.
+      const bike = s.kind && s.kind !== 'car', revs = s.rpm;
+      const eng = s.vehicle && s.kind !== 'cycle' && (s.mode === 'play' || s.mode === 'spectate') ? Math.min(0.055, 0.014 + (revs != null ? revs * 0.03 : (s.vSpeed ?? 0) * 0.0011)) : 0;
+      towards(engineG.gain, eng, 0.12);
+      const hz = revs != null ? (bike ? 48 : 32) + revs * (bike ? 190 : 120) : (bike ? 62 : 40) + (s.vSpeed ?? 0) * (bike ? 3.4 : 1.8);
+      towards(engine.frequency, hz + (s.flying ? 18 : 0), 0.06);
+      towards(engineF.frequency, 160 + Math.min(1100, revs != null ? revs * 900 : (s.vSpeed ?? 0) * 16), 0.1);
 
       if (s.onFoot && s.grounded && (s.speed ?? 0) > 0.45 && s.phase != null) {
         const n = Math.floor(s.phase / Math.PI);

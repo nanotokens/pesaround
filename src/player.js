@@ -8,7 +8,7 @@ export { LOOKS, DEFAULT_LOOK, makeStudent, normalizeLook } from './character.js'
  * Shift to run, Space to jump (tap for a short hop, hold for full height). Gravity, falling off edges, stepping up
  * stairs and kerbs, landing (hard landings stagger), ceilings, and wall sliding all come from the collision world,
  * which is built from exactly what is drawn. Movement is substepped so nothing tunnels through thin walls.
- * In a vehicle: W/S throttle and brake/reverse, A/D steer, Space handbrake, Shift boost.
+ * In a vehicle: see #controls (throttle, brakes, lean for wheelies and stoppies, handbrake).
  * Creative mode skips walls, staggers and crashes. Double-tap Space flies the student or the vehicle they're on:
  * Space climbs, C / Ctrl descends, Shift is fast. Teleport lands on the ground, or at an absolute height.
  */
@@ -383,11 +383,7 @@ export class Player {
         up += this.lift;
       }
       this.garage.fly(v, dt, this.enabled ? -iz : 0, this.enabled ? ix : 0, up, boost);
-    } else {
-      const brake = this.enabled && k.has('Space');
-      const throttle = THREE.MathUtils.clamp(-iz + this.trig.gas - this.trig.brake, -1, 1);
-      this.garage.drive(v, dt, this.enabled ? throttle : 0, this.enabled ? THREE.MathUtils.clamp(ix, -1, 1) : 0, brake, boost);
-    }
+    } else this.garage.drive(v, dt, this.#controls(v, dt, boost));
     if (v.crash && v.two && !this.creative) { this.#bail(); return; }
     this.pos.set(v.x, v.y, v.z); this.visY = v.y; this.facing = v.heading;
     const r = this.student.root, m = v.m;
@@ -397,11 +393,42 @@ export class Player {
       this.phase += (v.v * dt / 1.9) * Math.PI;
       const posture = m.posture || (m.kind === 'cycle' ? 'cycle' : m.scooter ? 'scooter' : 'bike');
       this.student.pose(this.phase, 0, false, this.time, posture);
+      // The rider's weight: tucked over the tank when leaning forward, sitting back for a wheelie, and hanging a
+      // little into the corner.
+      const b = v.wt || 0;
+      r.position.set(m.seat[0], m.seat[1] + 0.02 - Math.abs(b) * 0.04, m.seat[2] + b * 0.1);
+      r.rotation.set(b * 0.3, 0, -THREE.MathUtils.clamp(v.lean, -1, 1) * 0.12);
     }
     if (this.time - this.lastLook > 1.2) this.#follow(v.heading + Math.PI + (v.v < -0.5 ? Math.PI : 0), dt * (1.5 + Math.abs(v.v) * 0.12));
     if (v.impact > 0.3) this.shake = Math.min(1, this.shake + v.impact * 0.15);
     this.shake = Math.max(0, this.shake - dt * 3);
     this.#placeCamera(dt, m.kind === 'car' ? (m.bus ? 2.6 : 1.3) : 1.35);
+  }
+  /**
+   * Riding and driving controls (GTA San Andreas layout), keyboard and gamepad together.
+   *  Two-wheelers: W throttle, S front brake (pushes back when stopped), Space rear brake, A/D lean and steer,
+   *    Up / Numpad 8 weight forward (with the front brake: stoppie), Down / Numpad 2 weight back (with throttle:
+   *    wheelie). Pad: RT throttle, LT front brake, A rear brake, left stick steers and shifts your weight.
+   *  Cars: W accelerate, S brake then reverse, Space handbrake, A/D steer (arrows work too). Pad: RT, LT, A, stick.
+   *  Shift: nitro on the superbikes and race cars.
+   * Keyboard steering ramps in over a fifth of a second and centres faster, like a hand on the bars or wheel.
+   */
+  #controls(v, dt, boost) {
+    const on = this.enabled, k = c => on && this.keys.has(c), two = v.two;
+    let thr = (k('KeyW') ? 1 : 0) + (on ? this.trig.gas : 0), brk = (k('KeyS') ? 1 : 0) + (on ? this.trig.brake : 0);
+    let lean = 0;
+    if (two) {
+      lean = (k('ArrowUp') || k('Numpad8') ? 1 : 0) - (k('ArrowDown') || k('Numpad2') ? 1 : 0) - (on ? this.pad.y : 0);
+    } else {
+      if (k('ArrowUp')) thr += 1; if (k('ArrowDown')) brk += 1;
+      if (on) { thr += Math.max(0, -this.pad.y); brk += Math.max(0, this.pad.y); }
+    }
+    const keyS = (k('KeyD') || k('ArrowRight') ? 1 : 0) - (k('KeyA') || k('ArrowLeft') ? 1 : 0);
+    const ks = this._ks ?? 0, rate = keyS === 0 || Math.sign(keyS) !== Math.sign(ks) ? 7 : 5;
+    this._ks = ks + THREE.MathUtils.clamp(keyS - ks, -rate * dt, rate * dt);
+    const steer = THREE.MathUtils.clamp(this._ks + (on ? this.pad.x + this.stick.x : 0), -1, 1);
+    const c01 = x => THREE.MathUtils.clamp(x, 0, 1);
+    return { thr: c01(thr), brk: c01(brk), rear: k('Space') ? 1 : 0, steer, lean: THREE.MathUtils.clamp(lean, -1, 1), boost };
   }
   #placeCamera(dt, lift = 1.55) {
     const fp = this.view === 'first' && !(this.rag?.active && this.rag.owner === 'player');
@@ -456,7 +483,7 @@ export class Player {
   #coast(dt) {
     const w = this.wreck; if (!w) return;
     w.downT = (w.downT || 0) + dt;
-    this.garage.drive(w, dt, 0, 0, true, false);
+    this.garage.drive(w, dt, { rear: 1 });
     w.roll += ((Math.sign(w.roll || 1) * 1.15) - w.roll) * Math.min(1, dt * 4);
     if (Math.hypot(w.vx, w.vz) < 0.6 && w.downT > 0.7) w.recover = true;
     if (w.recover) w.roll *= Math.max(0, 1 - dt * 2.2);
@@ -470,7 +497,8 @@ export class Player {
     const v = this.vehicle; if (!v || !this.rag) { this.dismount(); return; }
     const vx = v.vx, vz = v.vz;
     v.ridden = false; v.crash = false; v.down = true; v.downT = 0; v.recover = false;
-    v.roll = v.lean || 0.4;
+    v.roll = v.lean || 0.4; v.wh = v.whV = 0;
+    this.onBail?.(v.crashWhy ?? 'Crashed'); v.crashWhy = null;
     this.wreck = v; this.vehicle = null;
     if (this.student.root.parent) this.student.root.parent.remove(this.student.root);
     this.scene.add(this.student.root); this.student.root.visible = true;

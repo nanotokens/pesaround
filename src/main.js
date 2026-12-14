@@ -15,6 +15,7 @@ import { ENV } from './env.js';
 import { buildWater } from './world/water.js';
 import { Player, DEFAULT_LOOK } from './player.js';
 import { Garage, MODELS } from './vehicles.js';
+import { specFor } from './physics/handling.js';
 import { Crowd } from './npc.js';
 import { preloadModels } from './models.js';
 import { Lifts } from './lift.js';
@@ -249,6 +250,7 @@ async function boot() {
     player.teleport(hit[0], hit[2], hit[1]);
   }
   const ui = createUI({ world, player, spectator, settings, store, applyQuality, paintGround, spatial, setMode, setCreative, drop: () => drop() });
+  player.onBail = why => ui.say?.(why);
   player.onFly = on => { document.body.classList.toggle('flying', !!on); ui.syncCreative(); };
   ui.setHour = h => { hour = h; };
 
@@ -307,6 +309,14 @@ async function boot() {
       const canOff = player.creative || Math.abs(v.v) < 3;
       prompt.innerHTML = canOff ? `<kbd>E</kbd>Get off the ${v.m.name}` : ''; prompt.classList.toggle('on', canOff && mode === 'play');
       speedo.classList.add('on'); speedo.querySelector('b').textContent = Math.round((v.fly ? Math.hypot(v.vx, v.vy, v.vz) : Math.abs(v.v)) * 3.6);
+      // Gear and revs under the speed (the bicycle has neither).
+      const sp = specFor(v.key, v.m), gearEl = speedo.querySelector('.gear');
+      const g = sp.watts || v.fly ? '' : sp.cvt ? 'D' : v.gear < 0 ? 'R' : String(v.gear);
+      const rf = sp.watts || v.fly ? 0 : Math.min(1, (v.rpm || 0) / sp.rev), key = `${g}|${Math.round(rf * 40)}`;
+      if (gearEl.dataset.k !== key) {
+        gearEl.dataset.k = key;
+        gearEl.innerHTML = g ? `${g}<span class="bar"><u class="${rf > 0.92 ? 'red' : ''}" style="width:${(rf * 100).toFixed(0)}%"></u></span>` : '';
+      }
       rideBtn.textContent = 'Off'; rideBtn.classList.add('on');
       return;
     }
@@ -407,6 +417,7 @@ async function boot() {
       phase: player.phase,
       vehicle: !!ridden && mode !== 'title',
       vSpeed: ridden ? Math.hypot(ridden.vx, ridden.vy, ridden.vz) : 0,
+      rpm: ridden && !ridden.fly && ridden.rpm ? ridden.rpm / specFor(ridden.key, ridden.m).rev : null,
       kind: ridden?.m.kind,
       hit: player.hit, land: player.land, impact: ridden?.impact ?? 0,
       murmur: murmur.level, pan: murmur.pan,

@@ -24,6 +24,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+      - name: Handling checks (bike and car physics, no browser)
+        run: npm run test:handling
       - name: Install Chromium for the headless check
         run: npx playwright install --with-deps chromium
       - name: Boot check (production build, software GL)

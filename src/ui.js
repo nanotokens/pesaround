@@ -70,6 +70,7 @@ export function createUI({ world, player, spectator, settings, store, applyQuali
       <button class="wide" data-p="resume">Resume</button>
       <div class="row"><label>Your student</label><button class="x" data-p="look" style="font-size:16px;width:auto;padding:0 6px">Edit &rsaquo;</button></div>
       <div class="row"><label>Settings</label><button class="x" data-p="settings" style="font-size:16px;width:auto;padding:0 6px">Open &rsaquo;</button></div>
+      <div class="row"><label>Controls</label><button class="x" data-p="controls" style="font-size:16px;width:auto;padding:0 6px">Keys &rsaquo;</button></div>
       <div class="row"><label>Campus map</label><button class="x" data-p="map" style="font-size:16px;width:auto;padding:0 6px">M &rsaquo;</button></div>
       <div class="row"><label>Spectator mode</label><button class="x" data-p="spectate" style="font-size:16px;width:auto;padding:0 6px">V &rsaquo;</button></div>
       <div class="row"><label>Creative</label><button class="x" data-p="creative" style="font-size:16px;width:auto;padding:0 6px">${player.creative ? 'On' : 'Off'} &rsaquo;</button></div>
@@ -80,6 +81,7 @@ export function createUI({ world, player, spectator, settings, store, applyQuali
       if (p === 'resume') closePanel(true);
       if (p === 'look') openLook();
       if (p === 'settings') openSettings();
+      if (p === 'controls') openControls();
       if (p === 'map') { closePanel(); toggleMap(true); }
       if (p === 'spectate') { closePanel(); setMode('spectate'); ui.setMode('spectate'); immerse(); }
       if (p === 'creative') { setCreative?.(!player.creative); openPause(); }
@@ -239,7 +241,7 @@ export function createUI({ world, player, spectator, settings, store, applyQuali
   }
 
   // A short note in the middle of the screen ("First person", "Headlights on") that fades by itself.
-  let toast = null, toastT = 0;
+  let toast = null, toastT = 0, lastVk = '';
   const ui = {
     say(text) {
       if (!toast) { toast = document.createElement('div'); toast.className = 'toast'; document.getElementById('hud')?.append(toast); }
@@ -267,6 +269,9 @@ export function createUI({ world, player, spectator, settings, store, applyQuali
     },
     frame(dt, hour, m) {
       if (m === 'title') return;
+      // Riding hints change with what you're on.
+      const vk = player.vehicle && !player.vehicle.fly ? player.vehicle.m.kind : '';
+      if (vk !== lastVk) { lastVk = vk; if (m === 'play') { hint.innerHTML = hintText(m); hint.classList.remove('off'); playT = 0; } }
       playT += dt;
       if (playT > 14) hint.classList.add('off');
       if (settings.minimap && !panelKind) drawMini();
@@ -304,7 +309,28 @@ export function createUI({ world, player, spectator, settings, store, applyQuali
     if (m === 'spectate') return `WASD fly &middot; Space up &middot; C down &middot; Shift fast &middot; wheel speed &middot; ${look} &middot; T drop student here &middot; V back`;
     if (player.creative && player.flying) return `FLYING &middot; WASD move &middot; Space up &middot; C down &middot; Shift fast &middot; double-tap Space to land &middot; T teleport &middot; M map &middot; G creative off`;
     if (player.creative) return `CREATIVE &middot; walk through anything &middot; double-tap Space to fly &middot; T teleport &middot; M map anywhere &middot; E ride &middot; G off &middot; ${look}`;
+    const v = player.vehicle;
+    if (v && !v.fly && v.m.kind !== 'car') return `W throttle &middot; S front brake &middot; Space rear brake &middot; A/D lean &middot; &darr; weight back + W wheelie &middot; &uarr; weight forward + S stoppie &middot; E off &middot; Esc &rsaquo; Controls`;
+    if (v && !v.fly) return `W accelerate &middot; S brake, then reverse &middot; A/D steer &middot; Space handbrake &middot; H horn &middot; L lights &middot; C view &middot; E get out &middot; Esc &rsaquo; Controls`;
     return `WASD move &middot; Shift run &middot; Space jump &middot; E ride, sit, get off &middot; Q wave &middot; C first person &middot; H horn &middot; L lights &middot; V spectate &middot; ${look} &middot; M map &middot; Esc menu &middot; gamepads work too`;
+  }
+  function openControls() {
+    const row = (k, d) => `<tr><td><kbd>${k}</kbd></td><td>${d}</td></tr>`;
+    openPanel('controls', 'Controls', `
+      <p class="small"><b>Bikes and scooters</b>. You steer by leaning, so the bike rolls into a turn and stands up again. Hold a wheelie or stoppie and the rider works the throttle or lever to keep it at a steady angle; let go of &darr; or &uarr; to bring it down. Brake hard while leaned over, or open the throttle hard mid-corner, and the tyres can let go.</p>
+      <table class="keys">
+        ${row('W', 'Throttle')}${row('S', 'Front brake. Held at a stop: push back with your feet')}${row('Space', 'Rear brake')}
+        ${row('A / D', 'Lean and steer')}${row('&darr; or Num 2', 'Weight back. With the throttle: wheelie')}${row('&uarr; or Num 8', 'Weight forward. With the front brake: stoppie')}
+        ${row('In the air', 'Throttle lifts the nose, rear brake drops it, &uarr; &darr; shift your weight')}${row('Shift', 'Pin the throttle: in a wheelie it can go over the top. Nitro on the superbikes')}
+      </table>
+      <p class="small"><b>Cars</b>. Automatic gearbox, ABS on the road cars, front-wheel drive on the hatchback and sedan, rear-wheel drive on the SUV and bus.</p>
+      <table class="keys">
+        ${row('W / &uarr;', 'Accelerate')}${row('S / &darr;', 'Brake. Held at a stop: reverse')}${row('A / D', 'Steer')}${row('Space', 'Handbrake')}${row('Shift', 'Nitro on the race cars')}
+      </table>
+      <p class="small"><b>Gamepad</b>. RT throttle, LT brake (front brake on a bike), A / Cross rear brake or handbrake, left stick steers and on a bike shifts your weight (up for a stoppie, down for a wheelie), Y / Triangle get on or off, RB nitro.</p>
+      <p class="small"><b>Everywhere</b>. E get on or off, H horn, L headlights, C first person, M map, V spectate.</p>
+      <button class="wide" data-back>Back</button>`);
+    panelBody.onclick = e => { if (e.target.closest('[data-back]')) openPause(); };
   }
   ui.startPlay = () => { setMode('play'); };
   return ui;
