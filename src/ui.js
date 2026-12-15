@@ -2,7 +2,7 @@ import { LOOKS, normalizeLook } from './player.js';
 
 const $ = id => document.getElementById(id);
 
-export function createUI({ world, player, spectator, settings, store, applyQuality, paintGround, spatial, setMode, setCreative, drop }) {
+export function createUI({ world, player, spectator, settings, store, applyQuality, paintGround, spatial, setMode, setCreative, drop, crowd }) {
   const title = $('title'), hud = $('hud'), banner = $('banner'), panel = $('panel'), panelBody = $('panel-body');
   const mini = $('minimap'), mctx = mini.getContext('2d'), clock = $('clock'), hint = $('hint');
   const [bx0, bz0, bx1, bz1] = world.bounds;
@@ -231,6 +231,16 @@ export function createUI({ world, player, spectator, settings, store, applyQuali
     mctx.save(); mctx.translate(W / 2, H / 2); mctx.rotate(V.yaw); mctx.scale(k / mpx, k / mpx);
     mctx.drawImage(mapCanvas, -(V.x - bx0) * mpx, -(V.z - bz0) * mpx);
     mctx.restore();
+    // Reet and Kushi: a pink dot, held at the rim when they're off the map.
+    const B = crowd?.besties?.lead;
+    if (B) {
+      const dx = (B.x - V.x) * k, dz = (B.z - V.z) * k, c = Math.cos(V.yaw), s = Math.sin(V.yaw);
+      let px = dx * c - dz * s, py = dx * s + dz * c;
+      const rim = W / 2 - 7 * devicePixelRatio, len = Math.hypot(px, py);
+      if (len > rim) { px *= rim / len; py *= rim / len; }
+      mctx.fillStyle = '#ff5fa2'; mctx.strokeStyle = '#fff'; mctx.lineWidth = 1.5 * devicePixelRatio;
+      mctx.beginPath(); mctx.arc(W / 2 + px, H / 2 + py, 4.5 * devicePixelRatio, 0, Math.PI * 2); mctx.fill(); mctx.stroke();
+    }
     // Player arrow: always up (the map turns with the camera).
     mctx.save(); mctx.translate(W / 2, H / 2); mctx.rotate(V.yaw - V.facing + Math.PI);
     const a = 7 * devicePixelRatio;

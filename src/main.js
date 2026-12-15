@@ -249,7 +249,8 @@ async function boot() {
     }
     player.teleport(hit[0], hit[2], hit[1]);
   }
-  const ui = createUI({ world, player, spectator, settings, store, applyQuality, paintGround, spatial, setMode, setCreative, drop: () => drop() });
+  const ui = createUI({ world, player, spectator, settings, store, applyQuality, paintGround, spatial, setMode, setCreative, drop: () => drop(), crowd });
+  if (crowd?.besties) crowd.besties.onMeet = () => ui.say('Reet and Kushi, best friends');
   player.onBail = why => ui.say?.(why);
   player.onFly = on => { document.body.classList.toggle('flying', !!on); ui.syncCreative(); };
   ui.setHour = h => { hour = h; };
@@ -358,6 +359,8 @@ async function boot() {
     spectate(on = true) { const m = on ? 'spectate' : 'play'; setMode(m); ui.setMode?.(m); },
     drop() { drop(); },
     spectator,
+    /** Stand next to Reet and Kushi. */
+    besties() { const L = crowd?.besties?.lead; if (L) api.tp(L.x - 4, L.z - 4, Math.atan2(4, 4)); return !!L; },
     ride() { const hit = garage.nearest(player.pos.x, player.pos.z, 6); if (hit) player.mount(garage.take(hit)); return !!hit; },
     frames(n = 1, withUI = false) { for (let i = 0; i < n; i++) frame(1 / 60, !withUI); },
     /** Advance the simulation by `seconds` in fixed 1/60 s steps without rendering (deterministic tests). */

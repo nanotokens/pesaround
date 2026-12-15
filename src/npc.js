@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { HEAD, LOOKS, hang, limbPose, metricsOf, normalizeLook } from './character.js';
 import { modelPiece } from './models.js';
+import { Besties } from './besties.js';
 
 // Campus crowd. Body parts are InstancedMeshes, posed with the same knees and elbows as the player.
 // Walkers follow the baked path graph. A fast vehicle puts one student into the ragdoll; everyone else stays a capsule.
@@ -71,6 +72,7 @@ export class Crowd {
     const walkers = Math.min(110, Math.floor(nav.nodes.length / 3));
     for (let i = 0; i < walkers; i++) this.#spawnWalker();
     for (const s of world.spots ?? []) this.list.push(this.#npc({ mode: s.k === 'sit' ? 'sit' : 'stand', x: s.x, z: s.z, y: s.y, facing: s.f ?? rnd() * 6.28 }));
+    this.besties = new Besties(this, scene, world, o => { const p = this.#npc(o); this.list.push(p); return p; });
 
     const n = this.list.length;
     const mat = fill(new THREE.MeshLambertMaterial({ color: '#ffffff' }));
@@ -139,8 +141,7 @@ export class Crowd {
     const a = (this.rnd() * this.nodes.length) | 0, [x, z] = this.nodes[a];
     this.list.push(this.#npc({ mode: 'walk', x, z, node: a, facing: 0, base: 1.05 + this.rnd() * 0.45 }));
   }
-  #route(from) {
-    const goal = (this.rnd() * this.nodes.length) | 0;
+  #route(from, goal = (this.rnd() * this.nodes.length) | 0) {
     const dist = new Map([[from, 0]]), prev = new Map(), open = [[0, from]];
     while (open.length) {
       open.sort((a, b) => a[0] - b[0]); const [d, u] = open.shift();
@@ -208,7 +209,7 @@ export class Crowd {
     const fx = Math.sin(yaw), fz = Math.cos(yaw);
     let n = 0;
     for (const p of this.list) {
-      if (p.down || p.asleep || n >= 4) continue;
+      if (p.down || p.asleep || p.bestie || n >= 4) continue;
       const dx = p.x - x, dz = p.z - z, d = Math.hypot(dx, dz);
       if (d > 12 || d < 0.3 || (dx * fx + dz * fz) / d < 0.35 || this.rnd() < 0.25) continue;
       const at = Math.atan2(-dx, -dz);
@@ -216,7 +217,7 @@ export class Crowd {
       if (p.mode === 'walk') p.wait = Math.max(p.wait || 0, 1.6);
       p.waveMax = p.waveT = 1.3 + this.rnd() * 0.6 + d * 0.04; n++;
     }
-    return n;
+    return n + this.besties.greet(x, z);
   }
   /** A horn: walkers on the road ahead hurry and step aside, the nearest ones jump out of the way. */
   honk(x, z, heading) {
@@ -249,6 +250,7 @@ export class Crowd {
       if (p.waveT > 0) p.waveT -= dt;
       if (p.hurry > 0) p.hurry -= dt;
       if (p.mode === 'walk') this.#walk(p, dt, player);
+      else if (p.mode === 'follow') this.besties.follow(p, dt);
       else if (p.mode === 'stand') p.sway += dt;
       const near = this.hi && d2 < (p.slot >= 0 ? HI + 4 : HI) ** 2;
       if (near && !(p.slot >= 0) && this.free.length) { p.slot = this.free.pop(); this.#paint(this.hi, p.slot, p, i); hiColor = true; }
@@ -259,6 +261,7 @@ export class Crowd {
     }
     this.#flush(this.im, j, imColor);
     if (this.hi) this.#flush(this.hi, top + 1, hiColor);
+    this.besties.update(dt, cam, player);
   }
   /** Draw only the first n students of a set, and upload only their matrices (and colours when they changed). */
   #flush(set, n, colors) {
@@ -273,7 +276,7 @@ export class Crowd {
   #walk(p, dt, player) {
     if (p.wait > 0) { p.wait -= dt; p.speed = Math.max(0, p.speed - dt * 3); return; }
     if (!p.path || p.k >= p.path.length) {
-      p.path = this.#route(p.node); p.k = 1;
+      p.path = this.#route(p.node, p.dest?.()); p.k = 1;
       if (!p.path || p.path.length < 2) { p.wait = 1 + this.rnd() * 3; p.path = null; return; }
     }
     const [tx0, tz0] = this.nodes[p.path[p.k]];
@@ -281,9 +284,13 @@ export class Crowd {
     let dx = tx0 - fx, dz = tz0 - fz; const L = Math.hypot(dx, dz) || 1; dx /= L; dz /= L;
     const off = 0.9 * p.side, tx = tx0 - dz * off, tz = tz0 + dx * off;
     const ex = tx - p.x, ez = tz - p.z, d = Math.hypot(ex, ez);
-    if (d < 0.6) { p.node = p.path[p.k]; p.k++; if (p.k >= p.path.length && this.rnd() < 0.4) p.wait = 2 + this.rnd() * 6; return; }
+    if (d < 0.6) {
+      p.node = p.path[p.k]; p.k++;
+      if (p.k >= p.path.length) { if (p.onArrive) p.onArrive(); else if (this.rnd() < 0.4) p.wait = 2 + this.rnd() * 6; }
+      return;
+    }
     const blocked = player && Math.hypot(player.x - p.x, player.z - p.z) < 1.1 && ((player.x - p.x) * ex + (player.z - p.z) * ez) > 0;
-    const want = blocked ? 0 : p.base * (p.hurry > 0 ? 2.1 : 1);
+    const want = blocked ? 0 : p.base * (p.hurry > 0 ? 2.1 : 1) * (p.pace ? p.pace() : 1);
     p.speed += (want - p.speed) * Math.min(1, dt * 4);
     const want_f = Math.atan2(ex, ez); let df = want_f - p.facing; df = Math.atan2(Math.sin(df), Math.cos(df)); p.facing += df * Math.min(1, dt * 6);
     const ox = p.x, oz = p.z;
@@ -298,7 +305,7 @@ export class Crowd {
   }
   #poseOne(p, i, im) {
     const m = p.met, L = p.look;
-    const sit = p.mode === 'sit', walk = p.mode === 'walk' && p.speed > 0.15;
+    const sit = p.mode === 'sit', walk = (p.mode === 'walk' || p.mode === 'follow') && p.speed > 0.15;
     const P = limbPose(p.phase, walk ? Math.min(1, p.speed / 1.6) : 0, sit ? 'sit' : null, 0, p.waveT > 0 ? Math.min(1, p.waveT * 3, (p.waveMax - p.waveT) * 4) : 0, this.time);
     const bob = walk ? Math.abs(Math.cos(p.phase)) * 0.04 : Math.sin(p.sway * 1.3) * 0.006;
     const hipY = (sit ? 0.5 : m.hipY) + bob;

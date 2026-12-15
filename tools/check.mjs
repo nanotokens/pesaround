@@ -201,6 +201,25 @@ check(foot.wave && foot.back > 0, `Q waves and nearby students wave back (${foot
 check(foot.eye > 1.4 && foot.eye < 1.8 && foot.hidden && foot.third, `C switches to eye-level first person and back (eye ${foot.eye} m)`);
 check(foot.sat && foot.stood, `E sits on a bench and walking stands up (sat ${foot.sat}, stood ${foot.stood})`);
 
+// Reet and Kushi: they start near the spawn, walk to a hangout together and keep to each other's side,
+// and walking up to them shows a name tag and a "huss huss huss" bubble.
+const duo = await page.evaluate(() => {
+  const pes = window.pes, B = pes.crowd.besties, [R, K] = B.list, out = { names: B.list.map(p => p.bestie).join('+') };
+  const s = pes.world.spawn; pes.tp(s.x, s.z, s.yaw ?? 0); pes.sim(0.2);
+  out.start = +Math.hypot(R.x - s.x, R.z - s.z).toFixed(1);
+  R.wait = 0; let far = 0, gaps = [];
+  const a = [R.x, R.z];
+  for (let i = 0; i < 60; i++) { pes.player.place(R.x - 6, R.z - 6, 0); pes.sim(1); const g = Math.hypot(R.x - K.x, R.z - K.z); gaps.push(g); if (g > far) far = g; }
+  out.walked = +Math.hypot(R.x - a[0], R.z - a[1]).toFixed(1);
+  out.gap = +(gaps.reduce((x, y) => x + y, 0) / gaps.length).toFixed(2); out.far = +far.toFixed(1);
+  pes.besties(); pes.sim(1); pes.frames(2);
+  out.tags = B.tags.every(t => t.visible); out.bubble = B.bubbles.some(b => b.visible);
+  return out;
+});
+check(duo.names === 'Reet+Kushi' && duo.start < 25, `Reet and Kushi hang out near the spawn (${duo.names}, ${duo.start} m away)`);
+check(duo.walked > 15 && duo.gap < 1.6 && duo.far < 6, `they walk together (${duo.walked} m, ${duo.gap} m apart on average, ${duo.far} m at most)`);
+check(duo.tags && duo.bubble, `close up they show name tags and laugh (tags ${duo.tags}, bubble ${duo.bubble})`);
+
 await page.keyboard.press('Escape');
 await page.evaluate(() => window.pes.frames(1, true));
 const gl = await page.evaluate(() => window.pes.renderer.getContext().getError());
